@@ -19,6 +19,14 @@
   ],
   "main": "src/main.ts",
   "contributes": {
+    "doors": [
+      {
+        "id": "design",
+        "title": "Design",
+        "icon": "spark",
+        "entry": "src/door/index.tsx"
+      }
+    ],
     "agentContext": [
       {
         "id": "design-system",
