@@ -5,6 +5,8 @@ export const words = {
   design: 'Design',
   designSystems: 'Design systems',
   newDesignSystem: 'New design system',
+  commitItForAgents:
+    'Commit design-system/ once it is added. An agent in a worktree sees it after its worktree has the folder.',
   searchDesignSystems: 'Search design systems…',
   noDesignSystemsMatch: 'No design systems match.',
   newCount: (count: number) => `${count} new`,

@@ -99,6 +99,7 @@ export function AddScreen({
             ))}
           </select>
         </div>
+        <p className="dz-confirm-body">{words.commitItForAgents}</p>
         <div className="dz-cards">
           {choices.map((choice) => (
             <StartCard
