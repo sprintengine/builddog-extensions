@@ -1,0 +1,27 @@
+{
+  "name": "design",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Design: see the design systems that your projects hold, and add one to a project, in BuildDog.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "biome lint",
+    "test": "builddog-extension test",
+    "validate": "builddog-extension validate extension",
+    "check": "npm run typecheck && npm run lint && npm test && builddog-extension check extension",
+    "dev": "builddog-extension dev watch extension --check --shot extension/.sprintengine/shots",
+    "pack": "builddog-extension pack extension"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@builddog/extension-sdk": "file:vendor/builddog-extension-sdk-4.0.0-beta.1.tgz",
+    "@types/node": "^24.0.0",
+    "preact": "^10.29.8",
+    "typescript": "^7.0.2"
+  },
+  "license": "MIT"
+}
