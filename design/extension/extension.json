@@ -1,0 +1,38 @@
+{
+  "$schema": "../node_modules/@builddog/extension-sdk/extension.schema.json",
+  "manifestVersion": 1,
+  "id": "design",
+  "version": "1.0.0",
+  "engines": {
+    "studio": ">=0.13.0"
+  },
+  "tier": "worker",
+  "name": "Design",
+  "description": "See the design systems that your projects hold, every component drawn in light and dark, and add one to a project from a starting point.",
+  "license": "MIT",
+  "repository": "https://github.com/sprintengine/builddog-extensions",
+  "permissions": [
+    "workspace:read",
+    "storage:own",
+    "workspace-files:read",
+    "workspace-files:write"
+  ],
+  "main": "src/main.ts",
+  "contributes": {
+    "doors": [
+      {
+        "id": "design",
+        "title": "Design",
+        "icon": "spark",
+        "entry": "src/door/index.tsx"
+      }
+    ],
+    "agentContext": [
+      {
+        "id": "design-system",
+        "match": "design-system/design-system.json",
+        "path": "agent-context/design-system.md"
+      }
+    ]
+  }
+}

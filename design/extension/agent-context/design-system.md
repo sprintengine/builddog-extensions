@@ -1,0 +1,1 @@
+This project has a design system at `${match}`. Before you build or style any UI, read its `USAGE.md`, `foundations/tokens.css` and the components under `components/`, and conform to them. Style with its `--sem-*` custom properties, reuse its components before you make new ones, and do not invent styles that it already defines.
