@@ -125,6 +125,18 @@ test(':root, html and body become :host, wherever they sit in a rule', () => {
   for (const [input, expected] of cases) assert.equal(scopeCssToHost(input), expected, input)
 })
 
+test('a height in viewport units on the host is dropped, and kept everywhere else', () => {
+  const cases: Array<[string, string]> = [
+    ['body{min-height:100vh;display:grid}', ':host{display:grid}'],
+    [':root { height: 100dvh; margin: 0 }', ':host { margin: 0 }'],
+    ['html, body{min-height:calc(100vh - 2rem)}', ':host, :host{}'],
+    ['@media (min-width: 1px){body{min-height:100svh}}', '@media (min-width: 1px){:host{}}'],
+    ['body .page{min-height:100vh}', ':host .page{min-height:100vh}'],
+    ['body{min-height:100%;width:100vw}', ':host{min-height:100%;width:100vw}'],
+  ]
+  for (const [input, expected] of cases) assert.equal(scopeCssToHost(input), expected, input)
+})
+
 test('markup loses scripts, handlers and outbound links, and keeps fragments and data URLs', () => {
   const html = stripActiveContent(
     '<div onclick="x()" onmouseover=y()><script src="a.js"></script><a href="javascript:alert(1)">a</a>' +

@@ -10,7 +10,7 @@
 // inlined as `data:` URLs.
 
 import { readdir, stat } from 'node:fs/promises'
-import { extname, join, resolve } from 'node:path'
+import { dirname, extname, join, resolve } from 'node:path'
 
 import type {
   BundleIdentity,
@@ -34,6 +34,7 @@ import {
   parseComponentDoc,
   removeStyleBlocks,
   sentenceCaseLabel,
+  stylesheetLinks,
 } from './bundle-parse'
 import { FileTooLarge, isInsideOrEqual, readConfined, realPathInside } from './confined'
 import { resolveAddedAt } from './entry-added-at'
@@ -454,6 +455,20 @@ async function readPatterns(bundleDir: string, manifest: BundleManifest, inliner
     if (raw === null) continue
     const unresolvedRefs: string[] = []
     const inlineStyles: string[] = []
+    // A pattern links the stylesheets of the components that it uses. Those
+    // inside the bundle are inlined, before its own style blocks as a page
+    // would load them. The tokens are drawn from the source, as for a
+    // component, so a link to `foundations/tokens.css` is not followed.
+    for (const href of stylesheetLinks(raw)) {
+      const path = isExternalRef(href) ? null : resolve(dir, href)
+      if (path === join(bundleDir, 'foundations', 'tokens.css')) continue
+      const css = path ? await readTextOrNull(bundleDir, path) : null
+      if (path === null || css === null) {
+        unresolvedRefs.push(href)
+        continue
+      }
+      inlineStyles.push(scopeCssToHost(await inlineCssUrls(css, dirname(path), inliner, unresolvedRefs)))
+    }
     for (const block of extractStyleBlocks(raw)) {
       inlineStyles.push(scopeCssToHost(await inlineCssUrls(block, dir, inliner, unresolvedRefs)))
     }

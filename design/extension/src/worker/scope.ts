@@ -57,6 +57,11 @@ function rewriteSelector(selector: string): string {
   }
 }
 
+/** A selector that is the host itself, as `body` or `:root[data-mode="dark"]` become. */
+const HOST_ITSELF = /^\s*:host(\([^)]*\))?\s*$/
+/** A height or minimum height given in viewport units (`100vh`, `100dvh`). */
+const VIEWPORT_HEIGHT = /^\s*(min-)?height\s*:[^;]*\d(?:[sdl]?vh)\b/i
+
 /** Split a selector list on its top-level commas. */
 function splitSelectors(prelude: string): string[] {
   const parts: string[] = []
@@ -105,13 +110,18 @@ function removeComments(css: string): string {
  * Rewrite a style sheet for a shadow root: `:root`, `html` and `body` in a
  * rule's selectors become `:host` (with any class, attribute or pseudo-class
  * on them moved inside, as in `:host(.dark)`). Comments and `@import` rules
- * are removed. At-rule preludes and declarations are left as they are.
+ * are removed. At-rule preludes are left as they are, and so are
+ * declarations, except one: a `height` or `min-height` in viewport units on
+ * the host itself. A page's `body { min-height: 100vh }` would make each
+ * preview as tall as the door, so it is dropped.
  */
 export function scopeCssToHost(css: string): string {
   const source = removeComments(css).replace(/@import\s+[^;]+;/gi, '')
   let out = ''
   let segmentStart = 0
   let quote: string | null = null
+  // Whether the rule being read styles the host itself.
+  let onHost = false
   for (let index = 0; index < source.length; index += 1) {
     const char = source[index]
     if (quote) {
@@ -125,11 +135,17 @@ export function scopeCssToHost(css: string): string {
     }
     if (char === '{') {
       const prelude = source.slice(segmentStart, index)
-      out += prelude.trim().startsWith('@') ? prelude : splitSelectors(prelude).map(rewriteSelector).join(',')
+      const selectors = prelude.trim().startsWith('@') ? null : splitSelectors(prelude).map(rewriteSelector)
+      onHost = selectors?.some((selector) => HOST_ITSELF.test(selector)) ?? false
+      out += selectors ? selectors.join(',') : prelude
       out += '{'
       segmentStart = index + 1
     } else if (char === '}' || char === ';') {
-      out += source.slice(segmentStart, index + 1)
+      const declaration = source.slice(segmentStart, index)
+      // A dropped declaration takes its semicolon with it, and keeps the brace that closes the rule.
+      if (onHost && VIEWPORT_HEIGHT.test(declaration)) out += char === '}' ? '}' : ''
+      else out += declaration + char
+      if (char === '}') onHost = false
       segmentStart = index + 1
     }
   }
