@@ -140,6 +140,8 @@ export interface StartChoice {
   key: string
   from: StartingPoint
   name: string
+  /** The project that a listed system is in, which tells it apart from a template of the same name. */
+  project?: string
 }
 
 /**
@@ -155,6 +157,7 @@ export function startChoices(entries: readonly RailEntry[], target: ProjectRow |
       key: `system:${entry.system.path}`,
       from: { kind: 'system', path: entry.system.path },
       name: entry.system.identity.name,
+      project: entry.project.name,
     })
   }
   choices.push({ key: 'empty', from: { kind: 'empty' }, name: words.emptySystem })

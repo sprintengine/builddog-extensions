@@ -77,6 +77,7 @@ export const words = {
   theExample: 'Example',
   emptySystem: 'Empty system',
   startFrom: (name: string) => `Start from ${name}`,
+  startFromIn: (name: string, project: string) => `Start from ${name} in ${project}`,
   startFromEmpty: 'Start from an empty system',
   adding: 'Adding…',
   removing: 'Removing…',
