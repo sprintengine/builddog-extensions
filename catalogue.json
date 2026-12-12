@@ -10,8 +10,8 @@
       "releases": [
         {
           "version": "1.0.0",
-          "commit": "76a779b61b5e7b326fe3f0c33c36616efb876740",
-          "contentHash": "2aa4936ebd526c474f4a73ef5d43f301b189fd8bc3f7b745af6d48c0f60a4471",
+          "commit": "bbfe783ad5c8b67bad242be4feaf830653fab4e6",
+          "contentHash": "514e5acf187aa673d37c99766cf84e1ddfb725004daf9a4735854f613d64222e",
           "tier": "worker",
           "minimumStudio": "0.13.0",
           "permissions": ["storage:own", "workspace-files:read", "workspace-files:write", "workspace:read"],

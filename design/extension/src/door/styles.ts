@@ -4,7 +4,7 @@
 
 export const STYLES = `
 .dz { display: grid; grid-template-columns: 264px minmax(0, 1fr); height: 100%; min-height: 0; color: var(--text-default); }
-.dz button { font: inherit; color: inherit; }
+.dz button:not(.se-button) { font: inherit; color: inherit; }
 .dz :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 .dz-rail { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border-subtle); background: var(--bg-surface); }

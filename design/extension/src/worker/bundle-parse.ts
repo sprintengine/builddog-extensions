@@ -32,6 +32,18 @@ export function extractStyleBlocks(html: string): string[] {
   return [...html.matchAll(STYLE_BLOCK)].map((match) => match[1] ?? '')
 }
 
+/** The `href` of each `<link rel="stylesheet">` in a document, in order. */
+export function stylesheetLinks(html: string): string[] {
+  const hrefs: string[] = []
+  for (const [tag] of html.matchAll(/<link\b[^>]*>/gi)) {
+    if (!/\brel\s*=\s*["']?[^"'>]*\bstylesheet\b/i.test(tag)) continue
+    const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag)
+    const value = (href?.[1] ?? href?.[2] ?? href?.[3] ?? '').trim()
+    if (value) hrefs.push(value)
+  }
+  return hrefs
+}
+
 /** The markup with its `<style>` blocks taken out, because they travel as `inlineStyles`. */
 export function removeStyleBlocks(html: string): string {
   return html.replace(STYLE_BLOCK, '')

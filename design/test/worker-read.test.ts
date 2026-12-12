@@ -203,6 +203,36 @@ test('an asset inside the bundle is inlined, and one outside it or remote is ref
   }
 })
 
+test('a pattern draws with the stylesheets that it links inside the bundle, and not its page height', async () => {
+  const dir = exampleCopy()
+  const outside = scratch('outside')
+  try {
+    writeFileSync(join(outside, 'private.css'), '.secret{color:red}')
+    writeFileSync(
+      join(dir, 'patterns', 'sign-in.html'),
+      '<!doctype html><html><head>' +
+        '<link rel="stylesheet" href="../foundations/tokens.css" />' +
+        '<link rel="stylesheet" href="../components/button/component.css" />' +
+        `<link rel="stylesheet" href="${join(outside, 'private.css')}" />` +
+        '<link rel="stylesheet" href="../../../outside.css" />' +
+        '<style>body{min-height:100vh;display:grid;place-items:center}</style>' +
+        '</head><body><button class="ds-button">Sign in</button></body></html>',
+    )
+    const pattern = (await readOk(dir)).patterns.find((each) => each.name === 'sign-in')
+    assert.ok(pattern)
+    const css = pattern.inlineStyles.join('\n')
+    assert.ok(css.includes('.ds-button'), 'the button stylesheet is inlined')
+    assert.ok(!css.includes('--ref-color'), 'the token file is not inlined, because the door draws the tokens itself')
+    assert.ok(!css.includes('.secret'), 'a stylesheet outside the bundle is not read')
+    assert.ok(!/min-height:\s*100vh/.test(css), 'the page height on the host is dropped')
+    assert.ok(css.includes(':host{display:grid;place-items:center}'))
+    assert.deepEqual(pattern.unresolvedRefs.sort(), [join(outside, 'private.css'), '../../../outside.css'].sort())
+    assert.ok(!pattern.html.includes('<link'))
+  } finally {
+    remove(dir, outside)
+  }
+})
+
 test('files and folders that are links out of the bundle are read as absent', async () => {
   const dir = exampleCopy()
   const outside = scratch('outside')

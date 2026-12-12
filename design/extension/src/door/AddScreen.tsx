@@ -148,7 +148,13 @@ function StartCard({
       type="button"
       className="dz-card"
       disabled={disabled}
-      aria-label={choice.from.kind === 'empty' ? words.startFromEmpty : words.startFrom(choice.name)}
+      aria-label={
+        choice.from.kind === 'empty'
+          ? words.startFromEmpty
+          : choice.project
+            ? words.startFromIn(choice.name, choice.project)
+            : words.startFrom(choice.name)
+      }
       onClick={onChoose}
     >
       {view ? (
@@ -161,6 +167,7 @@ function StartCard({
       ) : (
         <span className="dz-card-plain">{choice.name}</span>
       )}
+      {choice.project ? <span className="dz-card-name">{choice.project}</span> : null}
       {busy ? (
         <span className="dz-card-busy" role="status">
           {words.adding}
