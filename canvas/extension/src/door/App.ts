@@ -290,17 +290,11 @@ function RenameDialog({ board, client, onClose, onDone }: DialogProps) {
   return h(
     Scrim,
     { onClose },
+    // Not a form: the door's frame may not submit one, so a submit event never
+    // fires there. Enter in the field and the button call `submit` themselves.
     h(
-      'form',
-      {
-        className: 'cv-dialog',
-        role: 'dialog',
-        'aria-label': words.rename,
-        onSubmit: (event: { preventDefault(): void }) => {
-          event.preventDefault()
-          void submit()
-        },
-      },
+      'div',
+      { className: 'cv-dialog', role: 'dialog', 'aria-label': words.rename },
       h('input', {
         className: 'cv-field',
         value: name,
@@ -309,13 +303,22 @@ function RenameDialog({ board, client, onClose, onDone }: DialogProps) {
         'aria-label': words.rename,
         onFocus: (event: { currentTarget: HTMLInputElement }) => event.currentTarget.select(),
         onChange: (event: { currentTarget: HTMLInputElement }) => setName(event.currentTarget.value),
+        onKeyDown: (event: { key: string; nativeEvent: KeyboardEvent; preventDefault(): void }) => {
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+          event.preventDefault()
+          if (!busy) void submit()
+        },
       }),
       error ? h('p', { className: 'cv-error' }, error) : null,
       h(
         'div',
         { className: 'cv-buttons' },
         h('button', { type: 'button', className: 'cv-button', onClick: onClose }, words.cancel),
-        h('button', { type: 'submit', className: 'cv-button', 'data-kind': 'primary', disabled: busy }, words.rename),
+        h(
+          'button',
+          { type: 'button', className: 'cv-button', 'data-kind': 'primary', disabled: busy, onClick: () => void submit() },
+          words.rename,
+        ),
       ),
     ),
   )
