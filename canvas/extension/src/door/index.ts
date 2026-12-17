@@ -6,6 +6,7 @@ import type { ExtensionMount } from '@builddog/extension-sdk'
 import { createRoot, EXCALIDRAW_CSS, React } from '../vendor/excalidraw'
 import { App } from './App'
 import { createDoorClient } from './client'
+import { keepGestureThroughFocus } from './focusGesture'
 import { STYLES } from './styles'
 
 /** A name for this door that no other door shares, which the worker puts on the signals that its commits cause. */
@@ -23,6 +24,9 @@ export const mount: ExtensionMount = (root, studio) => {
     document.head.append(style)
     return style
   })
+
+  // Before the editor mounts, so that this listener runs ahead of the editor's.
+  const releaseFocus = document.defaultView ? keepGestureThroughFocus(document.defaultView) : () => {}
 
   const container = document.createElement('div')
   container.style.height = '100%'
@@ -43,6 +47,7 @@ export const mount: ExtensionMount = (root, studio) => {
 
   return () => {
     reactRoot.unmount()
+    releaseFocus()
     container.remove()
     for (const style of styles) style.remove()
   }
