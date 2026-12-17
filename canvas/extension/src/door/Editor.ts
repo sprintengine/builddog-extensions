@@ -164,6 +164,7 @@ export function Editor(props: EditorProps) {
     // Noted BEFORE the reconcile, because the reconcile changes these very
     // objects. See `noteHeld`.
     noteHeld(heldRef.current, changes.elements)
+    const wasEmpty = editor.getSceneElements().length === 0
     const reconciled = reconcileElements(
       editor.getSceneElementsIncludingDeleted(),
       changes.elements as unknown as readonly RemoteExcalidrawElement[],
@@ -183,6 +184,11 @@ export function Editor(props: EditorProps) {
       ...(boardJson === onScreen ? {} : { appState: boardState as Partial<AppState> as AppState }),
       captureUpdate: CaptureUpdateAction.NEVER,
     })
+    // An agent's first shapes on an empty board are brought into view, or they
+    // can sit under the toolbar where nobody sees them arrive.
+    if (wasEmpty && editor.getSceneElements().length > 0) {
+      editor.scrollToContent(undefined, { fitToContent: true, animate: true })
+    }
     revisionRef.current = changes.revision
     wantedRef.current = false
     bufferedAtRef.current = null
