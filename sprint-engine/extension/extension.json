@@ -2,25 +2,37 @@
   "$schema": "../node_modules/@builddog/extension-sdk/extension.schema.json",
   "manifestVersion": 1,
   "id": "sprint-engine",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "engines": {
     "studio": ">=0.13.0"
   },
   "tier": "worker",
   "name": "Sprint Engine",
-  "description": "A task board with five lanes that agents keep up to date themselves, and that starts agents on the tasks you mark Ready.",
+  "description": "A task board for every project on this machine, which agents keep up to date themselves, and which starts agents on the tasks that you mark Ready.",
   "license": "MIT",
   "permissions": [
     "tools:contribute",
     "storage:own",
     "workspace:read",
+    "workspace:operate",
     "conversation:own",
     "pull-requests:read",
-    "limits:read"
+    "limits:read",
+    "providers:read"
   ],
   "main": "src/main.ts",
   "background": true,
   "contributes": {
+    "doors": [
+      {
+        "id": "board",
+        "title": "Sprint Engine",
+        "icon": "check",
+        "entry": "src/door/index.ts",
+        "railIcon": "assets/sprint-engine.svg",
+        "sidebar": true
+      }
+    ],
     "mcpTools": [
       {
         "name": "sprint_list",
@@ -240,14 +252,6 @@
       {
         "id": "sprint-engine",
         "path": "skills/sprint-engine"
-      }
-    ],
-    "panels": [
-      {
-        "id": "board",
-        "title": "Sprint board",
-        "icon": "check",
-        "ui": "surface"
       }
     ]
   }

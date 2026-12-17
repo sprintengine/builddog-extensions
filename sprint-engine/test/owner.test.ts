@@ -1,4 +1,4 @@
-// The owner's operations, which the board's panel runs for its actions.
+// The owner's operations, which the board's door runs for what the person does.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -8,7 +8,7 @@ import { ROOT, setup } from './harness'
 
 type Board = Awaited<ReturnType<typeof setup>>
 
-/** Runs an owner's operation in the test's project, as the panel does for a viewer of it. */
+/** Runs an owner's operation in the test's project, as the door does. */
 const runner = (board: Board) => (name: OwnerOperation, params: Record<string, unknown>) => board.worker.owner.run(name, params, { project: ROOT })
 
 test('moving, editing, archiving and noting a task', async () => {
@@ -40,7 +40,7 @@ test('refusals come back as answers with a code and a sentence', async () => {
   assert.equal(!invalid.ok && invalid.code, 'invalid')
   const extra = await run('task.add', { title: 'A', colour: 'red' })
   assert.equal(!extra.ok && extra.code, 'invalid')
-  // The panel adds to Triage by a title, so a lane or an agent is not taken.
+  // The door adds to Triage by a title, so a lane or an agent is not taken.
   for (const field of [{ lane: 'ready' }, { cli: 'codex' }, { model: 'opus' }, { body: 'Words.' }]) {
     const refused = await run('task.add', { title: 'A', ...field })
     assert.equal(!refused.ok && refused.code, 'invalid')
