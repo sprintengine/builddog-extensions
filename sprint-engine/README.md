@@ -370,8 +370,11 @@ worker's sentence, and the card goes back to where the board has it. The
 worker tells every open door when anything on the board changes, an agent's
 change through the tools included, and the door reads the board again.
 
-A press goes with a command id, so a press that BuildDog delivers twice is
-done once, and a field or a button is off while its press is on its way. A
+A field or a button is off while its press is on its way. A change is tried
+again only when the frame's own limit on messages refused it, which the
+worker never saw. A change whose answer was lost is not sent again, because
+it may have been made, and a second one could add a task twice or send a chat
+the same note twice. A
 second Done, move or delete finds the task already changed and is refused
 with a sentence that says where it is now. Starting an agent never makes a
 press wait: the press records when the task starts, and the worker's own
@@ -421,8 +424,9 @@ narrow screen. Inside, in this order and with no labels:
 - the links: the chat that holds the task, with its agent, then each pull
   request with its number and whether it is open, merged or closed, then
   mock-ups, chats and any other address. Pressing a chat brings it forward in
-  BuildDog's window. A web address is shown to be copied, because a frame
-  cannot open a page. A field under them adds a link;
+  BuildDog's window, and pressing a web address opens it in your browser. A
+  window that cannot do either, such as the phone for a chat, says so. A
+  field under them adds a link;
 - a field that adds your note, then the log of notes, newest first, each with
   how long ago it was written.
 

@@ -343,13 +343,15 @@ export function createView(root: HTMLElement, app: DoorApp, now: () => number = 
 
     const linkRow = (link: DetailView['links'][number]): HTMLElement => {
       const mark = link.agent ? agentWords(link.agent) : link.label
-      const text = link.chat
-        ? make('button', { class: 'sb-link', text: link.text, attrs: { type: 'button' } })
-        : make('span', { class: link.href ? 'sb-href' : '', text: link.text, ...(link.href ? { title: link.href } : {}) })
-      if (link.chat) {
-        const chat = link.chat
-        text.addEventListener('click', () => void app.openChat(chat))
-      }
+      const chat = link.chat
+      const href = link.href
+      // A chat comes forward in the window, and a web address opens in the browser. Any other address is only words.
+      const text =
+        chat || href
+          ? make('button', { class: 'sb-link', text: link.text, attrs: { type: 'button' }, ...(href ? { title: href } : {}) })
+          : make('span', { text: link.text })
+      if (chat) text.addEventListener('click', () => void app.openChat(chat))
+      else if (href) text.addEventListener('click', () => void app.openLink(href))
       return make('li', { class: `sb-link-row sb-${link.icon}` }, make('span', { class: 'se-muted sb-mark', text: mark }), text)
     }
 

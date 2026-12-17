@@ -414,9 +414,23 @@ export function createDoorApp(studio: Studio, options: DoorAppOptions = {}) {
     /** Brings a chat forward in the window. */
     async openChat(chat: { workspaceId: string; agentId: string }): Promise<void> {
       try {
-        await studio.host.call('tabs.focus', { workspaceId: chat.workspaceId, kind: 'chat', id: chat.agentId })
+        const answer = await studio.host.call('tabs.focus', { workspaceId: chat.workspaceId, kind: 'chat', id: chat.agentId })
+        // The phone, among others, has no chat to bring forward, and says so.
+        if (!answer?.focused) tell('That chat cannot be opened here.')
       } catch (error) {
         tell(error instanceof Error ? error.message : 'That chat could not be opened.')
+      }
+    },
+
+    /** Opens a web address in the person's browser. BuildDog allows it only right after the person's press in the door. */
+    async openLink(url: string): Promise<void> {
+      // The SDK that the extension builds against does not list this method yet, and the frame takes it by its name.
+      const call = studio.host.call as unknown as (method: string, params: unknown) => Promise<{ opened?: boolean } | undefined>
+      try {
+        const answer = await call('links.open', { url })
+        if (!answer?.opened) tell('That link could not be opened.')
+      } catch (error) {
+        tell(error instanceof Error ? error.message : 'That link could not be opened.')
       }
     },
 

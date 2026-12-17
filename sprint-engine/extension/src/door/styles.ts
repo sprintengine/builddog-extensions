@@ -74,9 +74,8 @@ textarea.se-input { resize: vertical; }
 .sb-links, .sb-notes, .sb-archive { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .sb-link-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .sb-mark { flex-shrink: 0; font-size: 12px; }
-.sb-link { padding: 0; border: 0; background: none; color: var(--accent-primary); font: inherit; text-align: left; cursor: pointer; }
+.sb-link { padding: 0; border: 0; background: none; color: var(--accent-primary); font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .sb-link:hover { text-decoration: underline; }
-.sb-href { overflow-wrap: anywhere; user-select: text; }
 .sb-link-form .se-input { width: 100%; }
 .sb-note-who { display: flex; align-items: baseline; gap: 8px; }
 .sb-note-text { white-space: pre-wrap; overflow-wrap: anywhere; }

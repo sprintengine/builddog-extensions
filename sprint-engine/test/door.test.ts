@@ -422,3 +422,66 @@ test('the door makes no form, which its frame may not submit, so Enter confirms 
     assert.doesNotMatch(source, /make\('form'|createElement\('form'\)|'submit'|type: 'submit'/u, file)
   }
 })
+
+test('a change is tried again only when the frame’s limit refused it, and a read whenever it may help', async () => {
+  const tries = { read: 0, operate: 0 }
+  let refusal = 'timeout'
+  const studio = {
+    methods: () => ({
+      read: async () => {
+        tries.read += 1
+        return tries.read < 3 ? { ok: false as const, code: 'timeout', message: 'Slow.' } : { ok: true as const, result: {} }
+      },
+      operate: async () => {
+        tries.operate += 1
+        return { ok: false as const, code: refusal, message: 'No.' }
+      },
+    }),
+  }
+  const client = createDoorClient(studio as never, { sleep: async () => {} })
+  assert.equal((await client.read('agents.list', {})).ok, true)
+  assert.equal(tries.read, 3)
+  // A change whose answer timed out may have been made, so it is not sent again.
+  assert.deepEqual(await client.operate('task.add', { title: 'Once', project: 'p' }), { ok: false, code: 'timeout', message: 'No.' })
+  assert.equal(tries.operate, 1)
+  refusal = 'unavailable'
+  await client.operate('task.note', { id: 't1', text: 'Once' })
+  assert.equal(tries.operate, 2)
+  refusal = 'rate_limited'
+  await client.operate('task.note', { id: 't1', text: 'Again' })
+  assert.equal(tries.operate, 6, 'a change that the frame’s limit refused is tried again')
+})
+
+test('a link opens in the browser and a chat comes forward, and the door says when either cannot', async () => {
+  const calls: Array<[string, unknown]> = []
+  const toasts: string[] = []
+  const answers: Record<string, unknown> = { 'links.open': { opened: true }, 'tabs.focus': { focused: true } }
+  const studio = {
+    methods: () => ({ read: async () => ({ ok: true, result: {} }), operate: async () => ({ ok: true, result: {} }) }),
+    host: {
+      has: () => true,
+      call: async (method: string, params: unknown) => {
+        if (method === 'toast') {
+          toasts.push((params as { message: string }).message)
+          return {}
+        }
+        calls.push([method, params])
+        return answers[method]
+      },
+    },
+    on: () => ({ dispose() {} }),
+  }
+  const app = createDoorApp(studio as never)
+  await app.openLink('https://github.com/team/site/pull/7')
+  await app.openChat({ workspaceId: 'ws-app', agentId: 'a1' })
+  assert.deepEqual(calls, [
+    ['links.open', { url: 'https://github.com/team/site/pull/7' }],
+    ['tabs.focus', { workspaceId: 'ws-app', kind: 'chat', id: 'a1' }],
+  ])
+  assert.deepEqual(toasts, [])
+  answers['links.open'] = { opened: false }
+  answers['tabs.focus'] = { focused: false }
+  await app.openLink('https://example.com/mock-up')
+  await app.openChat({ workspaceId: 'ws-app', agentId: 'a1' })
+  assert.deepEqual(toasts, ['That link could not be opened.', 'That chat cannot be opened here.'])
+})
