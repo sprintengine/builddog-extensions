@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        folder: [design, sprint-engine, reviews]
+        folder: [design, sprint-engine, reviews, canvas]
     defaults:
       run:
         working-directory: ${{ matrix.folder }}

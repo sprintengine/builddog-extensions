@@ -26,8 +26,8 @@ export const ROOT = '/Users/dev/projects/app'
  * BuildDog ends a call when it answers, and refuses what work set going by
  * that call asks of it afterwards. The fake host does not, so the harness
  * does: the worker starts as its own work, which never ends; each tool call,
- * each viewer's subscribe and action, and each delivery to a listener that a
- * call handed over is a call of its own; and a service that is called for a
+ * each call of a door's method, and each delivery to a listener that a call
+ * handed over is a call of its own; and a service that is called for a
  * call that has ended rejects, as BuildDog's does.
  */
 const OWN = 'own work'
@@ -82,17 +82,14 @@ export function gated(host: MainHost) {
       if (key === 'getService' || key === 'requireService') {
         return (token: { key: string }) => gate(value.call(target, token), token.key)
       }
-      if (key === 'registerPanels') {
-        // A viewer's subscribe and each of its actions are calls of their own.
-        return (panels: ReadonlyArray<{ id: string; server: Record<'subscribe' | 'receive' | 'reopen', (...args: unknown[]) => unknown> }>) => {
-          for (const panel of panels) {
-            const server = panel.server
-            for (const method of ['subscribe', 'receive', 'reopen'] as const) {
-              const inner = server[method].bind(server)
-              server[method] = (...args: unknown[]) => call(() => inner(...args))
-            }
+      if (key === 'registerMethods') {
+        // Each call of a door's method is a call of its own.
+        return (methods: Record<string, { handler: (...args: unknown[]) => unknown }>) => {
+          for (const method of Object.values(methods)) {
+            const inner = method.handler
+            method.handler = (...args: unknown[]) => call(() => inner(...args))
           }
-          return value.call(target, panels)
+          return value.call(target, methods)
         }
       }
       return typeof value === 'function' ? value.bind(target) : value
@@ -137,6 +134,8 @@ type SetupOptions = {
   services?: Record<string, (registry: Registry) => Registry>
   /** Makes every send to a chat wait for `releaseSends`, as BuildDog's send waits for the turn to end. */
   holdSends?: boolean
+  /** Whether a project's folder is on disk. Every folder is, unless a test says otherwise. */
+  exists?: (folder: string) => boolean
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: a registry's methods differ from service to service.
@@ -211,10 +210,11 @@ export async function setup(options: SetupOptions = {}) {
     },
     // The fake puts a chat's worktree at `<project>-worktrees/<name>`.
     projectOf: (folder) => folder.replace(/-worktrees\/[^/]+$/, ''),
+    exists: options.exists ?? (() => true),
     // How long a send back waits for the chat to take the note: short, so a held send does not slow the tests.
     sendWait: 20,
   }))
-  // The board was opened once from the project, which remembers the project.
+  // The board's chats for the project start from its own workspace.
   await worker.projects.projectFor('ws-app')
   await worker.engine.rememberHome(ROOT, 'ws-app', true)
   const boardCli = options.boardCli === undefined ? 'claude-code' : options.boardCli
@@ -224,7 +224,7 @@ export async function setup(options: SetupOptions = {}) {
     worker,
     /** What the worker asked of BuildDog for a call that had already answered; BuildDog refuses each of these. */
     late: calls.late,
-    /** Runs an owner's operation in the test's project, as the board's panel does for a viewer of it. */
+    /** Runs an owner's operation in the test's project, as the board's door does. */
     run: (name: OwnerOperation, params: Record<string, unknown>) => worker.owner.run(name, params, { project: ROOT }),
     engine: worker.engine,
     owner: { kind: 'owner' } as const,
@@ -234,7 +234,6 @@ export async function setup(options: SetupOptions = {}) {
         await worker.launcher.settled()
         if (!(await worker.launcher.sendsSettled())) break
       }
-      await worker.panel?.settled()
       if (calls.late.length > 0) throw new Error(`BuildDog would have refused these calls, made after their call had answered: ${calls.late.join(', ')}`)
     },
     /** Answers every send that is being held, and stops holding new ones. */

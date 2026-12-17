@@ -33,7 +33,7 @@ function setup(workspaces = WORKSPACES) {
   const worker = createWorker(fake.host)
   const call = (name: string, args: Record<string, unknown>, metadata: McpConnectionMetadata = chat('agent-a')) =>
     fake.tools.call(name, args, metadata)
-  /** Runs an owner's operation, as the board's panel does for a viewer in the first project. */
+  /** Runs an owner's operation, as the board's door does in the first project. */
   const run = (name: OwnerOperation, params: Record<string, unknown>) => worker.owner.run(name, params, { project: ROOT })
   return { fake, call, run }
 }

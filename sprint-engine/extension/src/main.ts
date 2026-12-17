@@ -16,12 +16,13 @@ import {
   getModuleStorage,
   type MainHost,
   WorkspaceContextToken,
+  WorkspaceServiceToken,
 } from '@builddog/extension-sdk'
 
 import { createEngine } from './engine'
 import { createLauncher, type Launcher } from './launcher'
+import { agentsOf, createDoorMethods, signalChanged } from './methods'
 import { createOwner } from './owner'
-import { type BoardPanel, createBoardPanel } from './panel'
 import { createProjects } from './projects'
 import { createSources, type Sources } from './sources'
 import { createTools } from './tools'
@@ -39,18 +40,27 @@ export type WorkerOptions = {
   sendWait?: number
   /** How a folder is mapped to its project; tests stand in for git worktrees. */
   projectOf?: (folder: string) => string
+  /** Whether a project's folder is still there; tests stand in for folders that are not on disk. */
+  exists?: (folder: string) => boolean
 }
 
 export function createWorker(studio: MainHost, options: WorkerOptions = {}) {
   const now = options.now ?? (() => Date.now())
   const storage = getModuleStorage(studio)
   let launcher: Launcher | null = null
-  // The board's panel draws every change; it is made once the launcher and the owner's operations are.
-  let panel: BoardPanel | null = null
-  const changed = (): void => panel?.changed()
+  // Every open door reads the board again when it hears that something changed.
+  const changed = (): void => signalChanged(studio)
   const log = (message: string): void => console.warn(message)
   const engine = createEngine({ storage, now, committed: (commits) => launcher?.committed(commits), log })
-  const projects = createProjects(studio.getService(WorkspaceContextToken), options.projectOf)
+  // A project's Ready tasks start even while none of its workspaces is open: the board opens one.
+  const opener = studio.getService(WorkspaceServiceToken)
+  const projects = createProjects(studio.getService(WorkspaceContextToken), {
+    ...(opener ? { opener } : {}),
+    ...(options.projectOf ? { projectOf: options.projectOf } : {}),
+    ...(options.exists ? { exists: options.exists } : {}),
+    log,
+    now,
+  })
   const sources: Sources = createSources(studio, { now, log, ...(options.sources ? { supplied: options.sources } : {}) })
   const chats = studio.supports('conversations') ? getConversationService(studio) : null
 
@@ -78,10 +88,9 @@ export function createWorker(studio: MainHost, options: WorkerOptions = {}) {
   )
 
   const owner = createOwner({ engine, launcher: board, limits: sources.limits, pullRequests: sources.pullRequests, now, changed })
-  if (studio.supports('surface-panels')) {
-    panel = createBoardPanel({ engine, launcher: board, owner, projects, limits: sources.limits, now, log })
-    studio.registerPanels([panel.panel])
-  }
+  studio.registerMethods(
+    createDoorMethods({ engine, launcher: board, owner, projects, limits: sources.limits, storage, now, log, agents: () => agentsOf(studio) }),
+  )
 
   // Everything below is the worker's own background work: the queue, the
   // listeners and the regular check all start here, in `activate`.
@@ -103,7 +112,7 @@ export function createWorker(studio: MainHost, options: WorkerOptions = {}) {
     board.stop()
   })
 
-  return { engine, projects, launcher: board, owner, panel }
+  return { engine, projects, launcher: board, owner }
 }
 
 export function activate(studio: MainHost): void {
