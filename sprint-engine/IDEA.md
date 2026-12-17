@@ -9,11 +9,12 @@ brief for an agent that works on the extension.
 - One board for the machine, with five lanes: Triage, Ready, In progress, In
   review and Done. Each task belongs to a project.
 - The board is a door that fills the window, with a glyph on the app rail.
-  BuildDog's sidebar lists "All projects", then each project, and the
-  features of the chosen project, with their progress. "All projects" shows
+  BuildDog draws it with its own controls from what the worker sends.
+  BuildDog's sidebar lists "All projects", then each project, and each
+  project's features under its name, with their progress. "All projects" shows
   every project's tasks together, each card saying its project, and the door
   opens on what it showed last.
-- The door runs in a desktop window, a browser tab and on the phone, and
+- The door runs in a desktop window, a browser tab and natively on the phone, and
   every change, an agent's included, reaches every open door at once. A card
   moves by drag, or by its drawer's lane list on a touch screen, and a task
   opens in a drawer to be read and edited. Whatever the door does to a task,
@@ -33,10 +34,11 @@ brief for an agent that works on the extension.
 
 ## What it needs from BuildDog
 
-- The worker tier, running in the background, with a door, MCP tools and a skill.
+- The worker tier, running in the background, with a surface door, MCP tools
+  and a skill.
 - `tools:contribute`, `storage:own`, `workspace:read`, `workspace:operate`,
-  `conversation:own`, `pull-requests:read`, `limits:read` and
-  `providers:read`. The README says why each one is needed.
+  `conversation:own`, `pull-requests:read` and `limits:read`. The README says
+  why each one is needed.
 
 ## Out of scope
 

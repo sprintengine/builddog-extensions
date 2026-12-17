@@ -301,12 +301,11 @@ if some work outlives its call.
 | --- | --- |
 | `tools:contribute` | To give agents the seven `sprint_*` tools. |
 | `storage:own` | To keep the board in the extension's own storage. |
-| `workspace:read` | To find the project of the workspace that a call comes from, to list the open projects in the sidebar, and to find a workspace to start chats in. |
+| `workspace:read` | To find the project of the workspace that a call comes from, to list the open projects in the sidebar and hear one open or close, and to find a workspace to start chats in. |
 | `workspace:operate` | To open a workspace for a project that has none open, so that its Ready tasks start too. |
 | `conversation:own` | To start chats for Ready tasks, send them your notes, see whether they are still working, and tell them to carry on after a plan limit resets. |
 | `pull-requests:read` | To have BuildDog watch the pull requests that tasks link, so that a task moves to Done when its pull request merges. |
 | `limits:read` | To read your plans' limits, so that the board starts no chat on a CLI and model at its limit, can start a task when a limit resets, and can see that a limit stopped one of its chats. |
-| `providers:read` | To list the agents and models on this machine, which the door offers for the board and for a task. |
 
 It asks for nothing else. It never reads your own chats, and it never runs
 agents with looser permissions than you chose. Without `pull-requests:read`,
@@ -318,92 +317,120 @@ says why.
 
 Sprint Engine is a door: a page of its own that fills BuildDog's window, as
 Settings and the Extensions page do. Its glyph stands on the app rail, below
-BuildDog's own, and its row on the Extensions page opens it too. It draws in a
-desktop window, in a browser tab and on the paired phone. Its source is in
-`extension/src/door/`: `app.ts` holds what the door knows and does, `view.ts`
-draws it, and `nav.ts` makes the sidebar's rows. The worker answers the
-door's methods in `extension/src/methods.ts`, which run the owner's operations
-in `extension/src/owner.ts`, and it works out what the door shows in
-`extension/src/board.ts`, `extension/src/cards.ts` and
-`extension/src/detail.ts`. `extension/src/contract.ts` holds the methods and
-what they carry.
+BuildDog's own, and its row on the Extensions page opens it too.
+
+The door is a surface. The worker owns it: it builds the layout from the
+catalogue's components with the SDK's builders, keeps the data, and answers
+every action. Every BuildDog client draws it with its own controls, in light
+and dark: the desktop window, a window paired to another machine, a browser
+tab, and the phone, which draws it natively. No code of the extension runs in
+any of them. Its source is `extension/src/door.ts`, with what it shows worked
+out in `extension/src/board.ts`, `extension/src/cards.ts` and
+`extension/src/detail.ts`. Its actions run the owner's operations in
+`extension/src/owner.ts`, which check what a client sent and refuse with a
+sentence.
 
 - While the door is open, BuildDog's sidebar lists "All projects" first, then
   each project by its folder's name, each with how many of its tasks are
-  done. A project is listed while it has tasks or features, or while one of
-  its workspaces is open. Choosing a project shows only its tasks. While a
-  project is chosen, its features follow under its name, and choosing one
-  shows only its tasks. The row at the top of the list makes a new feature in
-  the chosen project, after asking for its name.
+  done. Each project's features follow under the project's name, with theirs.
+  A project is listed while it has tasks or features, or while one of its
+  workspaces is open. Pressing a row shows only its tasks. On the phone the
+  list comes first, and pressing a row opens the board on it.
+- What a window shows is its own, so pressing a row in one window changes no
+  other window. The door opens on the row that was pressed last, unless that
+  row is gone. A window that shows a project or a feature that leaves the
+  list shows every project instead.
+- The row at the top of the list makes a new feature. It asks for the
+  feature's name, and while every project is shown, for its project too.
+  The new feature is then shown.
 - "All projects" shows the tasks of every project together, and each card
-  says which project it belongs to. The door opens on what it showed last.
+  ends with its project's name.
 - The bar along the top has a field that adds a task to Triage, the board's
-  agent and model, the switch that lets agents pick up Ready tasks, with how
-  many may work at once, and a button that lists the archived tasks. A task
-  added while a project or a feature is shown goes in it. While every project
-  is shown, a list beside the field says which project it goes in. The
-  board's agent is the CLI and model that a task without its own runs on,
-  chosen from the agents that BuildDog has on this machine. Pick-up needs the
-  board's agent, so without one the switch is off and a short sentence says
-  what to do, and choosing no agent turns pick-up off.
-- The five lanes each have their count, and words that say what an empty
-  lane means. A card moves by drag and drop to any lane and any place, Done
-  included, because the owner may move a task anywhere. On a touch screen,
-  where a card cannot be dragged, the lane list in the task's drawer moves it.
+  agent, the switch that lets agents pick up Ready tasks, with how many may
+  work at once, and a button that lists the archived tasks. A task added
+  while a project or a feature is shown goes in it. While every project is
+  shown, a list beside the field says which project it goes in. The board's
+  agent is the CLI and model that a task without its own runs on, chosen with
+  BuildDog's own agent picker. The worker turns pick-up on only for a board
+  with a default CLI, so without one the switch is off and disabled, and a
+  short sentence beside the picker says what to do.
+- The five lanes each have their stage's glyph, their count, and words that
+  say what an empty lane means. A card moves by drag, or by Option and an
+  arrow key (Alt off macOS), to any lane, Done included, because the owner may
+  move a task anywhere. Where a card cannot be dragged, the lane list in the
+  task's drawer moves it. Its menu archives it, or deletes it after asking.
 - A card shows the title and one supporting line: the question for you in
   review, why the board could not start a chat for it, or else its latest
-  note. Its footer shows the agent and model, in the accent colour while one
-  of the board's chats works on it, the pull request's mark and number, when
-  it starts or until when it waits for a plan limit, the feature of a task in
-  Triage, the project's name while every project is shown, and how long it
-  has been in its lane.
+  note. Its footer shows the agent's CLI as its mark with the model in the
+  tooltip, a working mark while one of the board's chats works on it, the
+  pull request's mark and number, a mark when it links a mock-up, when it
+  starts or until when it waits for a plan limit, the project's name while
+  every project is shown, and how long it has been in its lane.
 
 Whatever the door does to a task, it does in that task's own project, because
 each task names its project itself. That holds for a move, a note, a start,
 the answer to a review, and the chat that the board starts for a Ready task.
 The agents' tools still work only on the project of the chat that calls them.
 
-A move is drawn at once, and the worker places the card before the card that
-it was dropped in front of. A move that the worker refuses, such as one of a
-task that an agent moved meanwhile, is told in BuildDog's toast with the
-worker's sentence, and the card goes back to where the board has it. The
-worker tells every open door when anything on the board changes, an agent's
-change through the tools included, and the door reads the board again.
+A move is drawn at once and sent when you let go. The worker places the card
+before the card that it was dropped in front of, and every open door draws
+the move. A move that the worker refuses, such as one of a task that an agent
+moved meanwhile, puts the card back, and BuildDog shows the worker's
+sentence. A change that an agent makes through the tools reaches every open
+door in the same way.
 
-A field or a button is off while its press is on its way. A change is tried
-again only when the frame's own limit on messages refused it, which the
-worker never saw. A change whose answer was lost is not sent again, because
-it may have been made, and a second one could add a task twice or send a chat
-the same note twice. A
+Every press names the task that it acts on. A press that is sent twice is
+done once. A second add or note of the same text that a window sends before
+it has drawn the first one is refused. The worker tells it by the revision of
+the board that the window had drawn, and by the length of the log that it
+showed, so the same words added again on purpose go in, however soon. A
 second Done, move or delete finds the task already changed and is refused
 with a sentence that says where it is now. Starting an agent never makes a
 press wait: the press records when the task starts, and the worker's own
 queue starts the chat.
 
-BuildDog lets the door change the board only when whoever opened it may
-operate the extension, and refuses every change otherwise. It tells the
-worker no more than which client called, so the board cannot check a paired
-device's rights to chats on their own: whoever may change the board may also
-start, stop or message the board's chats through it.
+The board's queue creates chats, and sends to or stops them, as the worker's
+own work, so BuildDog does not check that work against the viewer who pressed.
+The board checks it instead. A press that would start an agent, such as a
+start, turning pick-up on, or a move into Ready while the board picks tasks
+up, needs the right to create chats. A press that would stop or message a
+chat that the board started, such as Send back, an archive or a move back to
+Triage, needs the right to operate chats. Your own windows hold both. A paired
+device without them is refused with a sentence, and its start controls are
+disabled. The check reads the task under the board's lock, at the moment of
+the change.
+
+BuildDog refuses every action of a viewer that may only look, such as a paired
+device without leave to change extensions, except one that changes only what
+that viewer shows. Such a viewer can press the sidebar's rows, and is shown
+the board without the fields, switches, menus and buttons that change it, and
+its cards do not move.
 
 ### Many tasks
 
-A frame's message is at most 64 KiB, so each answer to the door is cut to fit
-in one. A lane draws its first 50 tasks in your order, and Done draws the 20
-that entered it last. Each lane's count is its real total for what the door
+A lane draws its first 50 tasks in your order, and Done draws the 20 that
+entered it last. Each lane's count is its real total for what the window
 shows, and a lane that is cut ends with a line such as "12 more tasks are not
-shown." A task that the door has just added or moved is drawn within those
-even when its place is further down. When the cards are long, every lane
-draws fewer of them, down to one. A card's title and supporting line are cut
-to 120 characters, and the agent's names to 64. The full text stays in the
-task.
+shown." A task that you have just added or moved, or have open in the drawer,
+is drawn within those 50 even when its place is further down. A card's title
+and supporting line are cut to 120 characters, and the agent's names to 64.
+The full text stays in the task.
+
+A door has one shared model for every window that opens it, and a model holds
+at most 448 KiB. A window draws at most 5,000 components, and it counts the
+cards that its row hides. So the model holds only the cards of the rows that
+open windows show, each card naming the rows that draw it. A model holds at
+most 300 cards and 400 KiB. When several windows' rows together would hold
+more, each lane draws fewer cards, down to one.
 
 ### The task's drawer
 
-Pressing a card opens a drawer beside the board, which covers the board on a
-narrow screen. Inside, in this order and with no labels:
+Pressing a card opens BuildDog's drawer over the board, titled with the
+task's title. The task's full detail is read when the drawer opens, and goes
+into that window's own data, never into what every window shares. Inside, in
+this order and with no labels:
 
-- the task's title and its project's name;
+- the name of the task's project;
 - the agent's one-line question, and your answer, while the task is In
   review: Done moves it to Done, and Send back saves your note in its log and
   moves it back. The worker wakes the chat that holds it when the board
@@ -416,40 +443,50 @@ narrow screen. Inside, in this order and with no labels:
 - the task's lane, which moves it;
 - for a task in Triage or Ready, when it starts: as soon as an agent is free,
   at a set time, or when its plan limit resets. A set time starts on the next
-  whole hour, and the time field beside it changes it. The limit's reset is
+  whole hour, and the time field under it changes it. The limit's reset is
   offered only for a CLI whose limits BuildDog reports. A fourth choice takes
   the start back, and says what the task does then;
-- its agent and model, which show the board's until you choose one for the
-  task, and a button that puts the task back on the board's agent;
-- the links: the chat that holds the task, with its agent, then each pull
-  request with its number and whether it is open, merged or closed, then
-  mock-ups, chats and any other address. Pressing a chat brings it forward in
-  BuildDog's window, and pressing a web address opens it in your browser. A
-  window that cannot do either, such as the phone for a chat, says so. A
-  field under them adds a link;
+- its agent, chosen with BuildDog's picker. The picker shows the board's
+  agent until you choose one for the task, and a button puts the task back on
+  the board's agent;
+- the links: the chat that holds the task, with its agent's mark, then each
+  pull request with its number and a mark that says whether it is open,
+  merged or closed, then mock-ups, chats and any other address. Pressing a
+  web address opens it in your browser. Pressing a chat brings it forward in
+  BuildDog, in whichever workspace holds it. A field under them adds a link;
 - a field that adds your note, then the log of notes, newest first, each with
   how long ago it was written.
 
-The drawer holds at most 20,000 characters of the body, 10 links and the 30
-newest notes, each cut short, with a sentence for the rest. A long task gives
-up the end of its body first, then its older notes, then its last links,
-until it fits in one answer. A task whose title and body take more than
-48 KiB cannot be edited on the board, because the edit goes back in one
-message. The full text stays in the task.
+A window's own data holds at most 32 KiB, so the drawer holds at most 12,000
+characters of the body, 10 links and the 30 newest notes, each cut short,
+with a sentence for the rest. A long task gives up the end of its body first,
+then its older notes, then its last links, until it fits. The drawer holds a
+task or the archive's list, never both. While you edit, the body is in the
+edit's field rather than shown, and a task whose title and body take more
+than 16 KiB cannot be edited on the board. The full text stays in the task.
 
-The button in the bar opens the drawer on the archived tasks of what the door
-shows, the most recently changed first, and pressing one opens it.
+The button in the bar opens the drawer on the archived tasks of what the
+window shows, the most recently changed first, and pressing one opens it.
+
+The picker also reports an effort for the model. The board does not keep it,
+because BuildDog's conversation service cannot start a chat with an effort
+yet.
 
 ## Working on it
 
 The SDK is not on npm yet, so the repository carries a packed copy in
 `vendor/`, and `package.json` depends on that file. The copy is version
-4.0.0-beta.1, the same file that `canvas/vendor/` carries, which has doors
-with a sidebar and a glyph on the rail. Its version did not change from the
-copy before it, so `package-lock.json` carries the new file's integrity, and
-`npm ci` installs it rather than an older copy from npm's cache. The copy is temporary.
-Once `@builddog/extension-sdk` is published on npm, `package.json` will depend
-on the published version and `vendor/` will be deleted.
+0.13.0, packed from BuildDog's `feat/surface-doors` branch, which has doors
+that are surfaces. To take a newer copy, run `npm pack --pack-destination
+<folder>` in `packages/extension-sdk` of a BuildDog checkout, which builds the
+SDK first, copy the file over the one in `vendor/`, and run `npm install
+--save-dev "@builddog/extension-sdk@file:vendor/builddog-extension-sdk-0.13.0.tgz"`
+here. Its version may not change from the copy before it, so
+`package-lock.json` carries the new file's integrity, and `npm ci` installs it
+rather than an older copy from npm's cache. Check that
+`node_modules/@builddog/extension-sdk` has the new code. The copy is
+temporary. Once `@builddog/extension-sdk` is published on npm, `package.json`
+will depend on the published version and `vendor/` will be deleted.
 
 ```sh
 npm install
@@ -458,10 +495,11 @@ npm run dev     # load the extension into the BuildDog on this machine, and relo
 ```
 
 The tests run against the SDK's fake host, which keeps BuildDog's rules for
-permissions, storage and chats. The door's tests in `test/door.test.ts` run
-the door's state and actions on the SDK's fake frame, against the worker on
-its fake host, and press the sidebar's rows as the window does. They do not
-draw the door: `npm run dev` loads it into BuildDog to look at.
+permissions, storage and chats. The door's tests in `test/door.test.ts` open
+the board in the SDK's headless viewer, which runs BuildDog's own surface
+reader as a client does, and press the sidebar's rows as the window does.
+`npm run check` also opens the door in each state of
+`extension/src/board.check.ts`.
 
 ## Licence
 
