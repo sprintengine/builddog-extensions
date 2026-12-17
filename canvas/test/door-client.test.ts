@@ -106,3 +106,22 @@ test('a refusal that says to try again is tried again, and any other is answered
   const renamed = await client.operate('boards.rename', { id: 'b1', name: 'x' })
   assert.deepEqual(renamed, { ok: false, code: 'not_found', message: 'Gone.' })
 })
+
+test('an operate that may have run is not tried again, so a board is never made twice', async () => {
+  for (const code of ['timeout', 'unavailable']) {
+    let tries = 0
+    const studio = {
+      methods: () => ({
+        read: async () => ({ ok: true as const, result: {} }),
+        operate: async () => {
+          tries += 1
+          return { ok: false as const, code, message: 'No answer.' }
+        },
+      }),
+    }
+    const client = createDoorClient(studio as never, { sleep: async () => {} })
+    const made = await client.operate('boards.create', {})
+    assert.equal(made.ok, false)
+    assert.equal(tries, 1, code)
+  }
+})

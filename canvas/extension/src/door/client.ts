@@ -17,7 +17,16 @@ export const DOOR_SENDS_PER_WINDOW = 100
 const WINDOW_MS = 10_000
 /** How many times a call is tried again after a refusal that says to try again. */
 const RETRIES = 4
-const RETRYABLE = new Set(['rate_limited', 'unavailable', 'timeout'])
+/** The refusals after which a read is tried again. */
+const READ_RETRYABLE = new Set(['rate_limited', 'unavailable', 'timeout'])
+/**
+ * The refusals after which an operate is tried again: only the frame's own
+ * refusal, which never reached the worker. A call that timed out or found the
+ * worker unavailable may have run, and the host does not keep the command id
+ * that would let the worker answer a second try with the first answer, so
+ * trying it again could make a second board.
+ */
+const OPERATE_RETRYABLE = new Set(['rate_limited'])
 
 export type DoorAnswer<T> = { ok: true; value: T } | { ok: false; code: string; message: string }
 
@@ -71,9 +80,10 @@ export function createDoorClient(studio: Pick<ExtensionMountContext, 'methods'>,
     method: keyof CanvasMethods,
     params: unknown,
   ): Promise<DoorAnswer<T>> {
-    // One command id for every try, so the worker answers a retry of a call that
-    // did land with that call's answer rather than running it twice.
+    // One command id for every try, which a host that keeps it can use to
+    // answer a second try with the first answer.
     const commandId = kind === 'operate' ? randomId() : undefined
+    const retryable = kind === 'read' ? READ_RETRYABLE : OPERATE_RETRYABLE
     for (let attempt = 0; ; attempt++) {
       await room()
       const answer =
@@ -81,7 +91,7 @@ export function createDoorClient(studio: Pick<ExtensionMountContext, 'methods'>,
           ? await methods.read(method as ReadMethod, params as never)
           : await methods.operate(method as OperateMethod, params as never, { commandId })
       if (answer.ok) return { ok: true, value: answer.result as T }
-      if (!RETRYABLE.has(answer.code) || attempt >= RETRIES) {
+      if (!retryable.has(answer.code) || attempt >= RETRIES) {
         return { ok: false, code: answer.code, message: answer.message }
       }
       await sleep(1_000 * (attempt + 1))
