@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@builddog/extension-sdk/extension.schema.json",
   "manifestVersion": 1,
   "id": "sprint-engine",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "engines": {
     "studio": ">=0.13.0"
   },
@@ -17,8 +17,7 @@
     "workspace:operate",
     "conversation:own",
     "pull-requests:read",
-    "limits:read",
-    "providers:read"
+    "limits:read"
   ],
   "main": "src/main.ts",
   "background": true,
@@ -28,9 +27,17 @@
         "id": "board",
         "title": "Sprint Engine",
         "icon": "check",
-        "entry": "src/door/index.ts",
+        "ui": "surface",
         "railIcon": "assets/sprint-engine.svg",
         "sidebar": true
+      }
+    ],
+    "events": [
+      {
+        "on": "workspace.created"
+      },
+      {
+        "on": "workspace.removed"
       }
     ],
     "mcpTools": [

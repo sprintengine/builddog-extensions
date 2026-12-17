@@ -19,9 +19,9 @@ import {
   WorkspaceServiceToken,
 } from '@builddog/extension-sdk'
 
+import { type BoardDoor, createBoardDoor } from './door'
 import { createEngine } from './engine'
 import { createLauncher, type Launcher } from './launcher'
-import { agentsOf, createDoorMethods, signalChanged } from './methods'
 import { createOwner } from './owner'
 import { createProjects } from './projects'
 import { createSources, type Sources } from './sources'
@@ -48,8 +48,9 @@ export function createWorker(studio: MainHost, options: WorkerOptions = {}) {
   const now = options.now ?? (() => Date.now())
   const storage = getModuleStorage(studio)
   let launcher: Launcher | null = null
-  // Every open door reads the board again when it hears that something changed.
-  const changed = (): void => signalChanged(studio)
+  // The board's door draws every change; it is made once the launcher and the owner's operations are.
+  let door: BoardDoor | null = null
+  const changed = (): void => door?.changed()
   const log = (message: string): void => console.warn(message)
   const engine = createEngine({ storage, now, committed: (commits) => launcher?.committed(commits), log })
   // A project's Ready tasks start even while none of its workspaces is open: the board opens one.
@@ -88,15 +89,24 @@ export function createWorker(studio: MainHost, options: WorkerOptions = {}) {
   )
 
   const owner = createOwner({ engine, launcher: board, limits: sources.limits, pullRequests: sources.pullRequests, now, changed })
-  studio.registerMethods(
-    createDoorMethods({ engine, launcher: board, owner, projects, limits: sources.limits, storage, now, log, agents: () => agentsOf(studio) }),
-  )
+  // A BuildDog that cannot serve a surface throws when one is registered, so the worker asks first.
+  if (studio.supports('surface-panels')) {
+    door = createBoardDoor({ engine, launcher: board, owner, projects, limits: sources.limits, storage, now, log })
+    studio.registerPanels([door.door])
+  }
 
   // Everything below is the worker's own background work: the queue, the
   // listeners and the regular check all start here, in `activate`.
   board.start()
   const stops: Array<() => void> = []
   if (chats) stops.push(chats.watch(undefined, () => board.chatsChanged()))
+  // The sidebar lists every open project, so it changes when a workspace opens or closes.
+  if (studio.supports('events')) {
+    for (const event of ['workspace.created', 'workspace.removed'] as const) {
+      const heard = studio.events.on(event, () => changed())
+      stops.push(() => heard.dispose())
+    }
+  }
   stops.push(sources.pullRequests.onMerged((merged) => board.merged(merged.url)))
   stops.push(sources.pullRequests.onClosedChanged((url) => board.pullRequestChanged(url)))
   stops.push(sources.limits.onChange(() => board.limitsChanged()))
@@ -112,7 +122,7 @@ export function createWorker(studio: MainHost, options: WorkerOptions = {}) {
     board.stop()
   })
 
-  return { engine, projects, launcher: board, owner }
+  return { engine, projects, launcher: board, owner, door }
 }
 
 export function activate(studio: MainHost): void {
