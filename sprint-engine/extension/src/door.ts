@@ -1173,7 +1173,8 @@ export function createBoardDoor(deps: BoardDoorDeps) {
     async 'settings.agent'(event) {
       const choice = event.context.$event
       if (!choice || typeof choice !== 'object' || Array.isArray(choice)) return event.edit.refuse('That agent could not be read.')
-      const answer = await owner.run('settings.set', { cli: choice.cli, ...(typeof choice.model === 'string' ? { model: choice.model } : {}) })
+      // A choice without a model is the CLI's default model, so the old CLI's model is cleared.
+      const answer = await owner.run('settings.set', { cli: choice.cli, model: typeof choice.model === 'string' ? choice.model : null })
       if (!done(answer, event)) {
         // The picker keeps what was chosen in it, so it is set back to the board's own agent.
         forget(event.viewer.id, '/view/agent')

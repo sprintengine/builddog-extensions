@@ -754,6 +754,19 @@ test('a refused change of the board’s settings sets the switch and the picker 
   clean(viewer)
 })
 
+test('choosing another CLI without a model clears the model of the old one', async () => {
+  const { engine, open, drawn } = await board()
+  const viewer = await open()
+  const picker = { type: 'AgentPicker', label: 'Agent for the board’s tasks' }
+  await engine.setSettings({ cli: 'claude-code', model: 'opus' })
+  await viewer.pick(picker, { cli: 'codex' })
+  await drawn(viewer)
+  const settings = await engine.settings()
+  assert.equal(settings.cli, 'codex')
+  assert.equal(settings.model, undefined)
+  clean(viewer)
+})
+
 test('a viewer that cannot be written to does not stop the others, and is sent what it missed once it can be', async () => {
   const { engine, owner, open, drawn, worker } = await board()
   await engine.add(ROOT, { title: 'A' }, owner)
