@@ -1,0 +1,665 @@
+{
+  "$schema": "../node_modules/@builddog/extension-sdk/extension.schema.json",
+  "manifestVersion": 1,
+  "id": "canvas",
+  "version": "1.0.0",
+  "engines": {
+    "studio": ">=0.13.0"
+  },
+  "tier": "worker",
+  "name": "Canvas",
+  "description": "Boards that you and your agents draw on together in the Excalidraw editor. There is one Canvas for the whole machine, and its boards are kept on this computer.",
+  "license": "MIT",
+  "repository": "https://github.com/sprintengine/builddog-extensions",
+  "permissions": [
+    "storage:own",
+    "tools:contribute"
+  ],
+  "main": "src/main.ts",
+  "background": true,
+  "contributes": {
+    "doors": [
+      {
+        "id": "canvas",
+        "title": "Canvas",
+        "icon": "spark",
+        "entry": "src/door/index.ts",
+        "railIcon": "assets/canvas.svg",
+        "sidebar": true
+      }
+    ],
+    "hiddenPages": [
+      {
+        "id": "geometry",
+        "entry": "src/geometry/index.ts"
+      }
+    ],
+    "mcpTools": [
+      {
+        "name": "canvas_list",
+        "description": "List the Canvas boards on this machine with their id, name, element count and when each last changed, most recently changed first. Boards belong to the machine, not to a project: every chat sees the same boards, and the person draws on them in the Canvas door. Capped at 200, with a note when the cap was reached. Read-only.",
+        "access": "read",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "canvas_open",
+        "description": "Create the board if it does not exist and show it in the Canvas door, so the person can watch you draw. `revealed: false` is not a failure: it means the Canvas door is not open in a window right now, and the board stays fully usable through the other canvas tools. Tell the person the board's name; they open it from the Canvas glyph on the app rail.",
+        "access": "operate",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "board": {
+              "type": "string",
+              "description": "The board to act on, by its name (such as \"architecture\") or its id from canvas_list. Boards belong to this machine, not to a project, so every chat reaches the same boards. A tool that changes a board makes a new one when no board has this name. Omitted, the most recently changed board."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "canvas_describe",
+        "description": "The board in text: counts and bounds, one line per element with its id, position and label, and the connections between them — plus the lint score, what the person changed since you last looked, and the board's recent actions. Start every canvas task here; never assume a board is empty. `detail: full` also returns the editable skeleton of every element. Read-only.",
+        "access": "read",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "board": {
+              "type": "string",
+              "description": "The board to act on, by its name (such as \"architecture\") or its id from canvas_list. Boards belong to this machine, not to a project, so every chat reaches the same boards. A tool that changes a board makes a new one when no board has this name. Omitted, the most recently changed board."
+            },
+            "detail": {
+              "type": "string",
+              "enum": [
+                "summary",
+                "outline",
+                "full"
+              ],
+              "description": "How much to read: \"summary\" counts and bounds only, \"outline\" (the default) one line per element, \"full\" adds styles and the editable skeleton of every element."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "canvas_find",
+        "description": "Find elements by label text, kind, region or id and get their skeletons back — the same shape canvas_edit takes, ready to be passed to an update. Give at least one filter. Use it to read a large board in pieces. The answer is capped by count AND by size; `omitted` and its note say when a narrower filter is needed. Read-only.",
+        "access": "read",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "board": {
+              "type": "string",
+              "description": "The board to act on, by its name (such as \"architecture\") or its id from canvas_list. Boards belong to this machine, not to a project, so every chat reaches the same boards. A tool that changes a board makes a new one when no board has this name. Omitted, the most recently changed board."
+            },
+            "query": {
+              "type": "string",
+              "description": "Substring of a label, a frame name or an id. Case and separators are ignored, so \"auth flow\" finds \"Auth Flow\" and \"auth-flow\"."
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "rectangle",
+                "ellipse",
+                "diamond",
+                "text",
+                "arrow",
+                "line",
+                "frame"
+              ],
+              "description": "Keep only elements of this kind. Freehand strokes, images and embeds are never returned."
+            },
+            "bbox": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number",
+                  "description": "Left edge of the rectangle in scene pixels."
+                },
+                "y": {
+                  "type": "number",
+                  "description": "Top edge of the rectangle in scene pixels."
+                },
+                "width": {
+                  "type": "number",
+                  "description": "Width of the rectangle in scene pixels."
+                },
+                "height": {
+                  "type": "number",
+                  "description": "Height of the rectangle in scene pixels."
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "width",
+                "height"
+              ],
+              "additionalProperties": false,
+              "description": "A rectangle in scene coordinates. Anything that touches it matches; it need not be contained."
+            },
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "An element id from canvas_describe or an earlier canvas_find."
+              },
+              "description": "Keep only these elements, by id."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "canvas_edit",
+        "description": "Draw: create, change and delete elements on the board, applied in the order delete, then update, then create. Returns the ids your creates were given (`tempIds`), any warnings, and the board's lint report. Read the lint — a low score means the LAYOUT is wrong, and the fix is to redesign that part of the board, not to nudge single coordinates. The loop is canvas_describe, canvas_edit, read the lint, then canvas_screenshot.",
+        "access": "operate",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "board": {
+              "type": "string",
+              "description": "The board to act on, by its name (such as \"architecture\") or its id from canvas_list. Boards belong to this machine, not to a project, so every chat reaches the same boards. A tool that changes a board makes a new one when no board has this name. Omitted, the most recently changed board."
+            },
+            "delete": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "The id of an element on this board."
+              },
+              "description": "Ids to remove. Only delete what you drew, or what the person asked you to remove."
+            },
+            "update": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "The id of the element to change, from canvas_describe or canvas_find."
+                  },
+                  "set": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number",
+                        "description": "Left edge in scene pixels. The origin is top-left and y grows DOWNWARD, so a lower row has a larger y."
+                      },
+                      "y": {
+                        "type": "number",
+                        "description": "Top edge in scene pixels, growing downward."
+                      },
+                      "width": {
+                        "type": "number",
+                        "description": "Width in scene pixels. A labelled shape needs room for its text: roughly 10 px per character at the default font size plus padding, and at least 120. Omit on text elements, which size themselves."
+                      },
+                      "height": {
+                        "type": "number",
+                        "description": "Height in scene pixels. At least 60 for a labelled shape, more for two lines of label. Omit on text elements."
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "On a shape or an arrow, a label drawn CENTRED on it — keep it to a few words. On a text element, the content itself. A title for a region belongs on its own text element above the region, not as the label of a large rectangle, where it would sit on top of everything inside."
+                      },
+                      "startElementId": {
+                        "type": "string",
+                        "description": "Arrows and lines: the element the tail attaches to, named by an existing id or by a tempId from this same request. This is the ONLY way to attach an arrow — geometry that merely touches a shape is not attached, and the arrow comes loose as soon as anything moves."
+                      },
+                      "endElementId": {
+                        "type": "string",
+                        "description": "Arrows and lines: the element the head attaches to, by existing id or by a tempId from this request."
+                      },
+                      "points": {
+                        "type": "array",
+                        "items": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "type": "number",
+                            "description": "A coordinate in scene pixels."
+                          },
+                          "description": "One [x, y] point in scene pixels."
+                        },
+                        "description": "Absolute [x, y] points for a multi-segment connector or one that deliberately attaches to nothing. Leave it out for an ordinary arrow between two shapes: the ends are computed from the bindings and stay correct when the shapes move."
+                      },
+                      "elbowed": {
+                        "type": "boolean",
+                        "description": "Arrows: route in right angles instead of a straight line. Reads well in a dense orthogonal diagram."
+                      },
+                      "startArrowhead": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Arrowhead at the tail: \"arrow\", \"triangle\", \"dot\", \"bar\", or null for none. Null is the usual choice."
+                      },
+                      "endArrowhead": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Arrowhead at the head: \"arrow\" (the default), \"triangle\", \"dot\", \"bar\", or null for a plain line."
+                      },
+                      "strokeColor": {
+                        "type": "string",
+                        "description": "Outline and text colour as a hex string, e.g. \"#1e1e1e\"."
+                      },
+                      "backgroundColor": {
+                        "type": "string",
+                        "description": "Fill colour as a hex string, or \"transparent\". Pale fills paired with a darker stroke read best."
+                      },
+                      "fillStyle": {
+                        "type": "string",
+                        "enum": [
+                          "solid",
+                          "hachure",
+                          "cross-hatch"
+                        ],
+                        "description": "How the fill is drawn. \"solid\" for a flat colour; the others are sketched hatching."
+                      },
+                      "strokeStyle": {
+                        "type": "string",
+                        "enum": [
+                          "solid",
+                          "dashed",
+                          "dotted"
+                        ],
+                        "description": "Line style. Use dashed for something optional, asynchronous or planned, and keep solid as the norm."
+                      },
+                      "strokeWidth": {
+                        "type": "number",
+                        "description": "Line thickness in pixels; 1 thin, 2 the default, 4 bold."
+                      },
+                      "roughness": {
+                        "type": "number",
+                        "description": "How hand-drawn the strokes look: 0 precise, 1 the default, 2 sketchy."
+                      },
+                      "opacity": {
+                        "type": "number",
+                        "description": "Opacity from 0 to 100; 100 is the default."
+                      },
+                      "fontSize": {
+                        "type": "number",
+                        "description": "Text size in pixels: 16 small, 20 the default, 28 large, 36 for a title."
+                      },
+                      "fontFamily": {
+                        "type": "string",
+                        "enum": [
+                          "hand",
+                          "normal",
+                          "code"
+                        ],
+                        "description": "The voice of the text: \"hand\" (the board default), \"normal\" for a plain face, \"code\" for monospace."
+                      },
+                      "textAlign": {
+                        "type": "string",
+                        "enum": [
+                          "left",
+                          "center",
+                          "right"
+                        ],
+                        "description": "Horizontal alignment of the text. A label on a shape is centred; free text is usually left aligned."
+                      },
+                      "rounded": {
+                        "type": "boolean",
+                        "description": "Rounded corners on a rectangle or diamond."
+                      },
+                      "locked": {
+                        "type": "boolean",
+                        "description": "Lock the element so a stray drag cannot move it. Use sparingly."
+                      },
+                      "children": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "The id, or a tempId from this request, of an element the frame holds."
+                        },
+                        "description": "Frames only: the elements this frame encloses."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "Frames only: the title drawn above the frame."
+                      },
+                      "groupId": {
+                        "type": "string",
+                        "description": "Put this element in a group with every other element of this request carrying the same groupId."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "The fields to change. An element's id and kind are fixed for its life and cannot be set here."
+                  }
+                },
+                "required": [
+                  "id",
+                  "set"
+                ],
+                "additionalProperties": false,
+                "description": "One element to change."
+              },
+              "description": "Changes to existing elements, each naming an id and the fields to set."
+            },
+            "create": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "tempId": {
+                    "type": "string",
+                    "description": "A handle for this new element, e.g. \"api\". Other creates in the SAME request point at it with startElementId/endElementId, and the result maps it to the id the element was given."
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "rectangle",
+                      "ellipse",
+                      "diamond",
+                      "text",
+                      "arrow",
+                      "line",
+                      "frame"
+                    ],
+                    "description": "The kind of element: rectangle, ellipse or diamond for a node, text for free text, arrow or line for a connector, frame to enclose a section."
+                  },
+                  "x": {
+                    "type": "number",
+                    "description": "Left edge in scene pixels. The origin is top-left and y grows DOWNWARD, so a lower row has a larger y."
+                  },
+                  "y": {
+                    "type": "number",
+                    "description": "Top edge in scene pixels, growing downward."
+                  },
+                  "width": {
+                    "type": "number",
+                    "description": "Width in scene pixels. A labelled shape needs room for its text: roughly 10 px per character at the default font size plus padding, and at least 120. Omit on text elements, which size themselves."
+                  },
+                  "height": {
+                    "type": "number",
+                    "description": "Height in scene pixels. At least 60 for a labelled shape, more for two lines of label. Omit on text elements."
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "On a shape or an arrow, a label drawn CENTRED on it — keep it to a few words. On a text element, the content itself. A title for a region belongs on its own text element above the region, not as the label of a large rectangle, where it would sit on top of everything inside."
+                  },
+                  "startElementId": {
+                    "type": "string",
+                    "description": "Arrows and lines: the element the tail attaches to, named by an existing id or by a tempId from this same request. This is the ONLY way to attach an arrow — geometry that merely touches a shape is not attached, and the arrow comes loose as soon as anything moves."
+                  },
+                  "endElementId": {
+                    "type": "string",
+                    "description": "Arrows and lines: the element the head attaches to, by existing id or by a tempId from this request."
+                  },
+                  "points": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": {
+                        "type": "number",
+                        "description": "A coordinate in scene pixels."
+                      },
+                      "description": "One [x, y] point in scene pixels."
+                    },
+                    "description": "Absolute [x, y] points for a multi-segment connector or one that deliberately attaches to nothing. Leave it out for an ordinary arrow between two shapes: the ends are computed from the bindings and stay correct when the shapes move."
+                  },
+                  "elbowed": {
+                    "type": "boolean",
+                    "description": "Arrows: route in right angles instead of a straight line. Reads well in a dense orthogonal diagram."
+                  },
+                  "startArrowhead": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Arrowhead at the tail: \"arrow\", \"triangle\", \"dot\", \"bar\", or null for none. Null is the usual choice."
+                  },
+                  "endArrowhead": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Arrowhead at the head: \"arrow\" (the default), \"triangle\", \"dot\", \"bar\", or null for a plain line."
+                  },
+                  "strokeColor": {
+                    "type": "string",
+                    "description": "Outline and text colour as a hex string, e.g. \"#1e1e1e\"."
+                  },
+                  "backgroundColor": {
+                    "type": "string",
+                    "description": "Fill colour as a hex string, or \"transparent\". Pale fills paired with a darker stroke read best."
+                  },
+                  "fillStyle": {
+                    "type": "string",
+                    "enum": [
+                      "solid",
+                      "hachure",
+                      "cross-hatch"
+                    ],
+                    "description": "How the fill is drawn. \"solid\" for a flat colour; the others are sketched hatching."
+                  },
+                  "strokeStyle": {
+                    "type": "string",
+                    "enum": [
+                      "solid",
+                      "dashed",
+                      "dotted"
+                    ],
+                    "description": "Line style. Use dashed for something optional, asynchronous or planned, and keep solid as the norm."
+                  },
+                  "strokeWidth": {
+                    "type": "number",
+                    "description": "Line thickness in pixels; 1 thin, 2 the default, 4 bold."
+                  },
+                  "roughness": {
+                    "type": "number",
+                    "description": "How hand-drawn the strokes look: 0 precise, 1 the default, 2 sketchy."
+                  },
+                  "opacity": {
+                    "type": "number",
+                    "description": "Opacity from 0 to 100; 100 is the default."
+                  },
+                  "fontSize": {
+                    "type": "number",
+                    "description": "Text size in pixels: 16 small, 20 the default, 28 large, 36 for a title."
+                  },
+                  "fontFamily": {
+                    "type": "string",
+                    "enum": [
+                      "hand",
+                      "normal",
+                      "code"
+                    ],
+                    "description": "The voice of the text: \"hand\" (the board default), \"normal\" for a plain face, \"code\" for monospace."
+                  },
+                  "textAlign": {
+                    "type": "string",
+                    "enum": [
+                      "left",
+                      "center",
+                      "right"
+                    ],
+                    "description": "Horizontal alignment of the text. A label on a shape is centred; free text is usually left aligned."
+                  },
+                  "rounded": {
+                    "type": "boolean",
+                    "description": "Rounded corners on a rectangle or diamond."
+                  },
+                  "locked": {
+                    "type": "boolean",
+                    "description": "Lock the element so a stray drag cannot move it. Use sparingly."
+                  },
+                  "children": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "description": "The id, or a tempId from this request, of an element the frame holds."
+                    },
+                    "description": "Frames only: the elements this frame encloses."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Frames only: the title drawn above the frame."
+                  },
+                  "groupId": {
+                    "type": "string",
+                    "description": "Put this element in a group with every other element of this request carrying the same groupId."
+                  }
+                },
+                "required": [
+                  "type",
+                  "x",
+                  "y"
+                ],
+                "additionalProperties": false,
+                "description": "One element to create."
+              },
+              "description": "New elements. Create a whole section in one request so arrows can attach to shapes made in the same call by tempId."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "canvas_layout",
+        "description": "Arrange elements that already exist: align them on an edge or a centre line, distribute them evenly, stack them in a row or a column with a fixed gap, group or ungroup them, lock or unlock them. Straighter and cheaper than recomputing coordinates by hand. Read `warnings`: an element this format cannot re-describe — a freehand stroke, an image — is named there and was NOT moved.",
+        "access": "operate",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "board": {
+              "type": "string",
+              "description": "The board to act on, by its name (such as \"architecture\") or its id from canvas_list. Boards belong to this machine, not to a project, so every chat reaches the same boards. A tool that changes a board makes a new one when no board has this name. Omitted, the most recently changed board."
+            },
+            "op": {
+              "type": "string",
+              "enum": [
+                "align",
+                "distribute",
+                "stack",
+                "group",
+                "ungroup",
+                "lock",
+                "unlock"
+              ],
+              "description": "What to do: align (to an edge or centre line), distribute (equal space between), stack (lay out in order with a fixed gap), group, ungroup, lock, unlock."
+            },
+            "elementIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "An element id from canvas_describe or canvas_find."
+              },
+              "description": "The elements to arrange, in the order they should be stacked or distributed."
+            },
+            "to": {
+              "type": "string",
+              "enum": [
+                "left",
+                "right",
+                "top",
+                "bottom",
+                "center-x",
+                "center-y"
+              ],
+              "description": "align only: the edge or centre line to align on."
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "horizontal",
+                "vertical"
+              ],
+              "description": "distribute and stack: the axis to lay the elements out along."
+            },
+            "gap": {
+              "type": "number",
+              "description": "stack only: the space between neighbours in pixels; 80-120 reads well."
+            }
+          },
+          "required": [
+            "op",
+            "elementIds"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "canvas_import",
+        "description": "Bring a diagram onto a board. `mermaid` turns flowchart, sequence, class, entity-relationship and state diagrams into editable shapes you can then tidy up; any other kind arrives as a single image element you cannot edit. `scene` takes the whole JSON of an .excalidraw file: name a new board to bring the file in as a board of its own. That is how to bring in a board that BuildDog kept before Canvas became an extension: those are .excalidraw files in the canvas folder of BuildDog's user data, one folder for each project, and each becomes a board named after its file. `mode: merge` (the default) adds to what is there; `mode: replace` CLEARS the board first and destroys whatever the person had drawn on it, so use it only when they asked for exactly that. Give one of `mermaid` or `scene`, not both.",
+        "access": "operate",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "board": {
+              "type": "string",
+              "description": "The board to act on, by its name (such as \"architecture\") or its id from canvas_list. Boards belong to this machine, not to a project, so every chat reaches the same boards. A tool that changes a board makes a new one when no board has this name. Omitted, the most recently changed board."
+            },
+            "mermaid": {
+              "type": "string",
+              "description": "Mermaid source. flowchart, sequenceDiagram, classDiagram, erDiagram and stateDiagram become editable shapes; anything else becomes one image element."
+            },
+            "scene": {
+              "type": "object",
+              "description": "A scene JSON document (the whole contents of an .excalidraw file) to bring in.",
+              "additionalProperties": true
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "merge",
+                "replace"
+              ],
+              "description": "\"merge\" (the default) adds the diagram to the board; \"replace\" empties the board first, which is destructive and needs the person to have asked for it."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "canvas_screenshot",
+        "description": "A picture of the board, or of `elementIds` alone, as an image block with a one-line caption. The lint report canvas_edit already returns is the cheap check: take a screenshot after a substantial change, or when you need to judge the drawing the way a person sees it, not after every edit. Read-only.",
+        "access": "read",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "board": {
+              "type": "string",
+              "description": "The board to act on, by its name (such as \"architecture\") or its id from canvas_list. Boards belong to this machine, not to a project, so every chat reaches the same boards. A tool that changes a board makes a new one when no board has this name. Omitted, the most recently changed board."
+            },
+            "elementIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "An element id from canvas_describe or canvas_find."
+              },
+              "description": "Capture only these elements instead of the whole board. The way to photograph one region of a big board."
+            },
+            "maxEdge": {
+              "type": "number",
+              "description": "Longest edge of the image in pixels. Lower it when a capture comes back too large; the default already fits the wire."
+            },
+            "background": {
+              "type": "boolean",
+              "description": "Draw the board background behind the elements. Default true."
+            },
+            "dark": {
+              "type": "boolean",
+              "description": "Render in the dark theme, as a person using dark mode sees the board."
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    ],
+    "skills": [
+      {
+        "id": "canvas",
+        "path": "skills/canvas"
+      }
+    ]
+  }
+}
