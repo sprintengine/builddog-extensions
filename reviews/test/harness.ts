@@ -196,8 +196,14 @@ export async function setup(options: SetupOptions = {}) {
      * Holds every call of a host method by its name, such as `create` (a chat)
      * or `request` (GitHub), until `release` is called. `reached` resolves at
      * the first call. With `answer`, BuildDog answers that instead.
+     *
+     * With `{ slow: true }`, the call reaches BuildDog at once, and only its
+     * answer is held: a BuildDog that is slow to answer. A call that a press
+     * makes must reach BuildDog before the press answers, or BuildDog refuses
+     * it, as the testing kit does too. So a call that the press made in time
+     * is held this way.
      */
-    hold(method: string, answer?: unknown) {
+    hold(method: string, answer?: unknown, { slow = false }: { slow?: boolean } = {}) {
       let release = (): void => {}
       const gate = new Promise<void>((resolve) => {
         release = resolve
@@ -208,7 +214,9 @@ export async function setup(options: SetupOptions = {}) {
       })
       calls.held.set(method, async (real, ...args) => {
         reached()
+        const answered = slow && answer === undefined ? real(...args) : undefined
         await gate
+        if (answered !== undefined) return answered
         return answer === undefined ? real(...args) : answer
       })
       return {

@@ -666,7 +666,7 @@ test('a send whose redraw throws still lets go of its findings once they are sen
 test('a start waits for its chats only so long, and a reviewer whose chat comes too late is recorded as not started', async () => {
   const world = await setup({ startBound: 200 })
   const view = await open(world)
-  const held = world.hold('create')
+  const held = world.hold('create', undefined, { slow: true })
   const pressing = view.press({ type: 'Button', text: 'Review this branch' })
   await held.reached
   // The press waits for the chat inside its own call, where BuildDog checks who pressed, but only up to the bound.
