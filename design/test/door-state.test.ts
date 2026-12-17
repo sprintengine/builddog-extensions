@@ -19,7 +19,6 @@ import {
   previewCss,
   railEntries,
   railLine,
-  railMatches,
   railTitle,
   rampFamily,
   representativeStage,
@@ -110,18 +109,6 @@ test('every failure names its own kind and its path', () => {
   const lines = kinds.map((kind) => failureLine(kind, '/work/gone'))
   assert.equal(new Set(lines).size, kinds.length)
   for (const line of lines) assert.ok(line.includes('/work/gone'), line)
-})
-
-test('search matches the name, the summary, the project and the folder, and finds a broken row by its path', () => {
-  const [readable] = railEntries([project('brand')])
-  assert.ok(readable)
-  assert.equal(railMatches(readable, 'BRAND SYS'), true)
-  assert.equal(railMatches(readable, 'in-house'), true)
-  assert.equal(railMatches(readable, '/work/brand'), true)
-  assert.equal(railMatches(readable, 'nothing'), false)
-  const [broken] = railEntries([project('gone', { identity: null, failure: { reason: 'missing', message: '' } })])
-  assert.ok(broken)
-  assert.equal(railMatches(broken, 'gone/design'), true)
 })
 
 test('the selection stays while its row is listed, and falls to the first row otherwise', () => {

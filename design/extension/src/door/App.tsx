@@ -1,7 +1,8 @@
-// The Design door: the rail of projects that hold a design system, the canvas
-// for the selected one, and the screen that adds a system to a project. The
-// worker does every read and write; the door draws and remembers where the
-// person is looking.
+// The Design door: the canvas for the selected design system, and the screen
+// that adds a system to a project. The projects that hold a system are listed
+// in BuildDog's sidebar (`studio.nav`), with a row at the top that adds one.
+// The worker does every read and write; the door draws and remembers where
+// the person is looking.
 
 import type { ExtensionMountContext } from '@builddog/extension-sdk'
 import type { BundleReadResult, BundleView, DesignMethods, ListResult } from '../contract'
@@ -10,7 +11,7 @@ import { AddScreen } from './AddScreen'
 import { Canvas } from './Canvas'
 // biome-ignore lint/correctness/noUnusedImports: classic JSX compiles to h() and Fragment, which the linter does not count as uses.
 import { type ComponentChildren, Fragment, h, useCallback, useEffect, useMemo, useRef, useState } from './h'
-import { Rail } from './Rail'
+import { designNav, listenToNav } from './nav'
 import {
   type Mode,
   type RailEntry,
@@ -54,7 +55,6 @@ export function App({
   const [selected, setSelected] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [addRoot, setAddRoot] = useState<string | null>(null)
-  const [search, setSearch] = useState('')
   const [tab, setTab] = useState<TabId | null>(null)
   const [pages, setPages] = useState<Partial<Record<TabId, number>>>({})
   const [busy, setBusy] = useState<string | null>(null)
@@ -117,7 +117,7 @@ export function App({
   // ── Reading systems ───────────────────────────────────────────────────────
   //
   // One read at a time. The selected system goes to the front of the queue,
-  // and the rest follow, so that the rail can count what is new in each and the
+  // and the rest follow, so that the sidebar can count what is new in each and the
   // add screen can draw each one as a card.
 
   const queue = useRef<string[]>([])
@@ -312,21 +312,23 @@ export function App({
     }
   }, [selectedEntry, methods, loadList])
 
+  // ── The list in the sidebar ───────────────────────────────────────────────
+
+  const nav = studio.nav ?? null
+  const listed = useRef(entries)
+  listed.current = entries
+  useEffect(() => listenToNav(studio, () => listed.current, { select, create: () => openAdd(null) }), [studio, select, openAdd])
+
+  // The rows follow the list, what is new in each system, and the selection; nothing is selected while adding.
+  useEffect(() => {
+    if (!nav || list === null) return
+    void nav.set(designNav(entries, newCounts, adding ? null : selected)).catch((error: unknown) => console.warn('[design] The sidebar refused the list.', error))
+  }, [nav, list, entries, newCounts, selected, adding])
+
   // ── Drawing ───────────────────────────────────────────────────────────────
 
   return (
     <div className="dz">
-      <Rail
-        entries={entries}
-        selectedId={selected}
-        adding={adding}
-        mode={mode}
-        newCounts={newCounts}
-        search={search}
-        onSearch={setSearch}
-        onSelect={select}
-        onAdd={() => openAdd(null)}
-      />
       <main className="dz-main">
         {adding ? (
           <AddScreen

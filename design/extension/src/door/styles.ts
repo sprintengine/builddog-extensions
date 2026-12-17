@@ -3,31 +3,12 @@
 // and rounds the way BuildDog does.
 
 export const STYLES = `
-.dz { display: grid; grid-template-columns: 264px minmax(0, 1fr); height: 100%; min-height: 0; color: var(--text-default); }
+.dz { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--text-default); }
 .dz button:not(.se-button) { font: inherit; color: inherit; }
 .dz :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-
-.dz-rail { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border-subtle); background: var(--bg-surface); }
-.dz-rail-head { display: flex; flex-direction: column; gap: 8px; padding: 12px 10px 8px; }
-.dz-new { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 1px dashed var(--border-default); border-radius: var(--radius-sm, 6px); background: transparent; color: var(--text-muted); cursor: pointer; text-align: left; }
-.dz-new:hover { background: var(--bg-hover); color: var(--text-default); }
-.dz-new[aria-current="true"] { background: var(--bg-selected); color: var(--text-strong); border-style: solid; }
-.dz-search { width: 100%; box-sizing: border-box; }
-.dz-rows { list-style: none; margin: 0; padding: 0 6px 12px; overflow-y: auto; flex: 1; min-height: 0; }
-.dz-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: var(--radius-sm, 6px); background: transparent; cursor: pointer; text-align: left; }
-.dz-row:hover { background: var(--bg-hover); }
-.dz-row[aria-current="true"] { background: var(--bg-selected); }
-.dz-row-text { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 2px; }
-.dz-row-title { display: flex; align-items: center; gap: 6px; color: var(--text-strong); }
-.dz-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
-.dz-row-line { color: var(--text-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dz-row-line[data-broken="true"] { color: var(--tone-warn); white-space: normal; word-break: break-all; }
-.dz-chip { width: 12px; height: 12px; margin-top: 3px; flex-shrink: 0; border-radius: var(--radius-xs, 3px); }
-.dz-chip[data-empty="true"] { border: 1px dashed var(--border-default); }
 .dz-new-mark { flex-shrink: 0; padding: 0 6px; border-radius: var(--radius-xs, 3px); background: color-mix(in srgb, var(--accent-primary) 15%, transparent); color: var(--accent-primary); font-size: 11px; line-height: 18px; }
-.dz-rail-note { padding: 8px 12px; color: var(--text-muted); font-size: 12px; }
 
-.dz-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.dz-main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .dz-head { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 16px; border-bottom: 1px solid var(--border-subtle); }
 .dz-head-name { margin: 0; font-size: 15px; font-weight: 600; color: var(--text-strong); white-space: nowrap; }
 .dz-path { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; color: var(--text-muted); font-size: 12px; user-select: all; -webkit-user-select: all; cursor: text; }
