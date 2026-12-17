@@ -1,4 +1,4 @@
-// What a review is, as the worker stores it and the panel draws it, and the
+// What a review is, as the worker stores it and the door draws it, and the
 // caps that keep each record inside BuildDog's limits.
 //
 // A review records what to compare, never the diff: a pull request by its
@@ -12,20 +12,20 @@ export const VERDICTS = ['approve', 'request_changes'] as const
 export type Verdict = (typeof VERDICTS)[number]
 
 /**
- * The reviewer that a review has until the owner chooses others in the panel.
- * The panel shows it and the worker uses it, so both agree on who reviews.
+ * The reviewer that a review has until the owner chooses others in the door.
+ * The door shows it and the worker uses it, so both agree on who reviews.
  */
 export const DEFAULT_REVIEWER: { readonly cli: string } = { cli: 'claude-code' }
 
 /**
- * The caps. The panel is a surface that the worker owns, and two of
+ * The caps. The door is a surface that the worker owns, and two of
  * BuildDog's limits on one decide them. Every project's list of reviews is in
  * the shared model, which holds at most 448 KiB, so a project keeps at most
  * `reviews` reviews. The open review is in the viewer's own data, which
  * holds at most 32 KiB: its findings' files and titles, a one-line preview
  * of each, and the text of one finding at a time. So a review holds at most
  * `findings` findings, and a file and a title are short enough that their
- * files and titles always fit. When the rest would not fit, the panel lets go
+ * files and titles always fit. When the rest would not fit, the door lets go
  * of the expanded finding's text first, then of the previews. A test fills a
  * review to every cap while it is open and measures it as BuildDog does.
  */
@@ -156,7 +156,7 @@ export type ReviewIndex = { version: 1; next: number; rows: ReviewRow[] }
 
 export const INDEX_KEY = 'reviews'
 export const reviewKey = (id: string): string => `review.${id}`
-/** The global key that holds the reviewers that the owner chose in the panel, which a review that an agent asks for uses too. */
+/** The global key that holds the reviewers that the owner chose in the door, which a review that an agent asks for uses too. */
 export const REVIEWERS_KEY = 'reviewers'
 /** The global key that holds the agent that the owner last sent findings to in a new chat. */
 export const SEND_AGENT_KEY = 'send-agent'

@@ -9,7 +9,7 @@ import { openSurface } from '@builddog/extension-sdk/testing'
 
 import { fit, hunkLines, quiet } from '../extension/src/github'
 import { OpError } from '../extension/src/validate'
-import { asReviewer, finding, ROOT, setup } from './harness'
+import { asReviewer, choose, finding, ROOT, setup } from './harness'
 
 const URL = 'https://github.com/example/app/pull/12'
 const PR = { kind: 'pull_request' as const, url: URL, owner: 'example', repo: 'app', number: 12 }
@@ -90,8 +90,8 @@ async function world(options: { postAnswers?: Array<'ok' | 'network' | 'lost' | 
     },
     asReviewer(w.review()),
   )
-  const view = await openSurface(w.fake, { panelId: 'reviews', workspaceId: 'ws-app' })
-  await view.press({ type: 'ListItem', label: 'example/app#12' })
+  const view = await openSurface(w.fake, { panelId: 'reviews' })
+  await choose(view, 'example/app#12')
   /** A post as the owner's press makes it, answered as the panel's refusal or the poster's result. */
   const post = async (findingIds: string[], id = 'r1') => {
     try {
@@ -194,7 +194,7 @@ test('a post whose redraw throws still reaches GitHub, and leaves the review fre
     ['The extension could not do this.'],
   )
   // The review is not left locked for posting, so the rest can be posted. Opening it again draws it afresh.
-  await w.view.press({ type: 'ListItem', label: 'example/app#12' })
+  await choose(w.view, 'example/app#12')
   await w.view.press({ type: 'Button', text: 'Post all 2 to the pull request' })
   await w.settle()
   await w.view.settled()
@@ -323,7 +323,7 @@ test('a review of a branch has nothing to post to, and signed out of GitHub noth
   assert.equal(branch.ok, false)
   assert.match(branch.ok ? '' : branch.message, /Only a review of a pull request/)
   await w.settle()
-  await w.view.press({ type: 'ListItem', label: 'main' })
+  await choose(w.view, 'main')
   assert.equal(w.view.find({ type: 'Button', text: /to the pull request/ }), null)
   // No agent can post: no tool reaches GitHub.
   assert.ok(w.fake.tools.list().every((tool) => !/post/.test(tool.name)))

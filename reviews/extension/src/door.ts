@@ -1,23 +1,26 @@
-// The Reviews panel: a surface that the worker owns and every BuildDog client
-// draws with its own controls. No code of the extension runs in a client. A
-// press is a named action that reaches a handler here and is answered:
-// applied when the handler returns, or refused with a sentence that the
-// viewer shows.
+// The Reviews door: a page that fills the window, which the worker defines as
+// a surface and every BuildDog client draws with its own controls, the phone
+// included. No code of the extension runs in a client. A press is a named
+// action that reaches a handler here and is answered: applied when the
+// handler returns, or refused with a sentence that the viewer shows.
 //
-// There is one list for the whole server. The shared model holds the reviews
-// of every project that has reviews, and a filter in each viewer's own data
-// chooses the project to show. It starts on the project of the workspace
-// that the panel is open in, and can show every project. BuildDog keeps a
-// shared model for each workspace, so the worker writes the list to the model
-// of every workspace that has the panel open. Each workspace's list also
-// names its own project, even before that project has a review.
+// A door belongs to no workspace, so there is one shared model for the whole
+// server. Its `/nav` is the list that BuildDog draws in the sidebar while the
+// door is open: every project's reviews, newest first, under each project's
+// name. A press on a row selects it in that viewer, at `/view/nav/selected`,
+// and the worker hears it as `nav.select` and opens that review in the main
+// area. With no review open, the main area starts a new one, in the workspace
+// that the person chooses there.
 //
 // The review that a viewer opens is copied into that viewer's own data, under
 // `/view/detail`, and written again whenever the review changes, so that a
-// finding that a reviewer reports shows in every open drawer at once. The
-// viewer's data holds at most 32 KiB, so it holds the findings' files and
-// titles, and the full text of one finding at a time: the one that the viewer
-// expanded. When even that would not fit, the text goes first (fitDetail).
+// finding that a reviewer reports shows in every window at once. The viewer's
+// data holds at most 32 KiB, so it holds the findings' files and titles, and
+// the full text of one finding at a time: the one that the viewer expanded.
+// When even that would not fit, the text goes first (fitDetail).
+//
+// Whatever acts in a review's own checkout names the review's workspace: its
+// files open there, and its reviewers' chats are brought forward from there.
 //
 // The worker loads as written, with its types stripped, so the layout is made
 // with the builders rather than JSX.
@@ -26,7 +29,15 @@ import { AsyncResource } from 'node:async_hooks'
 import { createHash, randomUUID } from 'node:crypto'
 import { basename, dirname } from 'node:path'
 
-import type { ModuleStorageService, ModuleWorkspaceGitInfoResult } from '@builddog/extension-sdk'
+import {
+  DOOR_NAV_MAX_BYTES,
+  DOOR_NAV_MAX_ITEMS,
+  DOOR_NAV_MAX_TEXT_CHARS,
+  type ExtensionDoorNavItem,
+  type ModuleStorageService,
+  type ModuleWorkspaceGitInfoResult,
+  SURFACE_DOOR_NAV_SELECTED_PATH,
+} from '@builddog/extension-sdk'
 import {
   action,
   AgentIcon,
@@ -38,24 +49,23 @@ import {
   Checkbox,
   Collapsible,
   definePanel,
-  Drawer,
   each,
   EmptyState,
+  Heading,
   IconButton,
   Input,
   Link,
   List,
   ListItem,
   Markdown,
-  RelativeTime,
   Row,
   Select,
   Separator,
   Spinner,
   Stack,
   SURFACE_PANEL_LIMITS,
-  type SurfaceActionEvent,
   type SurfacePanel,
+  type SurfaceViewActionEvent,
   type SurfaceViewWriter,
   Text,
 } from '@builddog/extension-sdk/surfaces'
@@ -80,47 +90,33 @@ import type { Projects } from './projects'
 import type { Reviews } from './reviews'
 import * as read from './validate'
 
-export const PANEL_ID = 'reviews'
+/** The door's id in extension.json. */
+export const DOOR_ID = 'reviews'
 
 type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 
 const SEVERITY_TONE: Record<Severity, Tone> = { high: 'danger', medium: 'warning', low: 'neutral', nit: 'neutral' }
 
-/** The filter's value that shows every project. A project's own value is never this. */
-const ALL = 'all'
-
 // ── What the shared model and each view hold ────────────────────────────────
 
-/** A review's row in the list: what was reviewed, by whom, where it stands and what is open. */
-type RowData = {
-  key: string
-  project: string
-  projectName: string
-  id: string
-  title: string
-  standing: string
-  tone: Tone
-  /** An agent without a model has none: an empty one would be refused. */
-  agents: Array<{ key: string; cli: string; model?: string }>
-  counts: Array<{ key: string; text: string; tone: Tone }>
-  createdAt: number
-}
-
-/** For the filter's value: how many reviews it has, what to say when it has none, and what the list leaves out. */
-type FilterData = { key: string; count: number; empty: string; more: string }
+/** A workspace that a review can start in, as the start form's choice lists it. */
+type WorkspaceOption = { value: string; label: string }
 
 export type SharedModel = {
-  /** Whether there is more than one project, and so a filter to show. */
-  several: boolean
-  /** The filter's options: every project, then each project by name. */
-  projects: Array<{ value: string; label: string }>
-  filters: FilterData[]
-  reviews: RowData[]
+  /** The list in the sidebar: every project's reviews, newest first, each under its project's name. */
+  nav: { items: ExtensionDoorNavItem[]; create: { label: string } }
+  workspaces: WorkspaceOption[]
+  /** Whether no workspace with a folder is open, so that no review can start. */
+  noWorkspace: boolean
+  /** Whether no project has a review yet. */
+  none: boolean
+  /** How many older reviews the list leaves out, in a sentence, or nothing. */
+  more: string
 }
 
 type AgentChoice = read.AgentChoice
 
-/** One finding in the open review, as the drawer draws it. */
+/** One finding in the open review, as the page draws it. */
 type FindingData = {
   id: string
   first: boolean
@@ -151,13 +147,27 @@ export type DetailData = {
   key: string
   /** Why the last send or post of the review failed after its press was answered, or nothing. Every viewer sees it. */
   notice: string
-  /** Where the review stands, in a full sentence, when its badge in the list leaves out what matters, or nothing. */
+  /** Where the review stands, in a full sentence, when its row in the list leaves out what matters, or nothing. */
   standing: string
-  /** Whether the viewer is in the review's own checkout, where its files open at the lines that the reviewer read. */
-  here: boolean
+  /** The review's own workspace, where its files open. */
+  workspaceId: string
   url: string
   running: boolean
-  reviewers: Array<{ key: string; cli: string; model?: string; verdict: string; tone: Tone; working: boolean; workingLabel: string; words: string; muted: boolean }>
+  reviewers: Array<{
+    key: string
+    cli: string
+    model?: string
+    /** The reviewer's chat, which a press brings forward, or nothing for a reviewer whose chat never started. */
+    agentId: string
+    workspaceId: string
+    chat: boolean
+    verdict: string
+    tone: Tone
+    working: boolean
+    workingLabel: string
+    words: string
+    muted: boolean
+  }>
   open: FindingData[]
   dismissed: Array<{ id: string; text: string }>
   hasOpen: boolean
@@ -174,7 +184,7 @@ const EMPTY_DETAIL: DetailData = {
   key: '',
   notice: '',
   standing: '',
-  here: false,
+  workspaceId: '',
   url: '',
   running: false,
   reviewers: [],
@@ -192,15 +202,13 @@ const EMPTY_DETAIL: DetailData = {
 type Opened = {
   root: string
   id: string
-  /** Whether the viewer's workspace is the review's own, or on the same folder. */
-  here: boolean
   checked: Set<string>
   expanded: string | null
 }
 
 // ── Small helpers ───────────────────────────────────────────────────────────
 
-/** A project's id in the panel's data: short, stable, and free of the folder's path. */
+/** A project's id in the door's data: short, stable, and free of the folder's path. */
 export const projectKey = (root: string): string => `p${createHash('sha256').update(root).digest('hex').slice(0, 10)}`
 
 const rowKey = (project: string, id: string): string => `${project}-${id}`
@@ -211,9 +219,9 @@ const reviewKey = (root: string, id: string): string => `${root}\n${id}`
 const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`
 
 /**
- * Where a review stands: a short phrase for the badge in its row, its tone,
+ * Where a review stands: a short phrase for its row in the list, its tone,
  * and, when the phrase leaves out what matters, a full sentence for the
- * drawer, or nothing.
+ * review's page, or nothing.
  */
 export function standing(row: Pick<ReviewRow, 'state' | 'reviewers'>): { text: string; tone: Tone; sentence: string } {
   const says = (text: string, tone: Tone, sentence = '') => ({ text, tone, sentence })
@@ -278,19 +286,24 @@ function choicesOf(value: unknown, max: number): AgentChoice[] {
 const equals = (a: Parameters<typeof call<'equals'>>[1]['a'], b: Parameters<typeof call<'equals'>>[1]['b']) => call('equals', { a, b })
 const present = (path: string) => call('required', { value: bind(path) })
 const absent = (path: string) => call('not', { value: present(path) })
-/** A row of the list is drawn when the viewer's filter shows every project, or its project. */
-const inFilter = call('or', { values: [equals(bind('/view/project'), ALL), equals(bind('project'), bind('/view/project'))] })
-/** A filter's own sentence is drawn when the viewer's filter is that one. */
-const forFilter = (more: ReturnType<typeof call>) => call('and', { values: [equals(bind('key'), bind('/view/project')), more] })
 
-/** Whether the viewer may change the panel. A device that may only look is shown no control that changes anything. */
+/** Whether the viewer may change the door. A device that may only look is shown no control that changes anything. */
 const operates = bind('/view/canOperate')
 const and = (...values: Array<ReturnType<typeof call> | ReturnType<typeof bind>>) => call('and', { values })
+
+/** What a start sends: the workspace, the address that was typed or nothing, the reviewers, and the start's one use. */
+const startContext = (address?: ReturnType<typeof bind>) => ({
+  workspace: bind('/view/workspace'),
+  ...(address ? { address } : {}),
+  reviewers: bind('/view/reviewers'),
+  once: bind('/view/once'),
+})
 
 const startForm = Stack({
   gap: 'sm',
   visible: operates,
   children: [
+    Heading({ level: 1, text: 'New review' }),
     Row({
       gap: 'xs',
       align: 'center',
@@ -333,67 +346,46 @@ const startForm = Stack({
     Row({
       gap: 'xs',
       align: 'center',
+      wrap: true,
+      visible: call('not', { value: bind('/noWorkspace') }),
       children: [
+        Select({ label: 'Workspace', labelHidden: true, value: bind('/view/workspace'), options: bind('/workspaces') }),
         Input({
           label: 'Pull request',
           labelHidden: true,
-          placeholder: 'A pull request’s address, or nothing for this branch',
+          placeholder: 'A pull request’s address, or nothing for the workspace’s branch',
           value: bind('/view/draft'),
           maxLength: LIMITS.url,
-          onSubmit: action('review.start', { context: { address: bind('/view/draft'), reviewers: bind('/view/reviewers'), once: bind('/view/once') } }),
+          onSubmit: action('review.start', { context: startContext(bind('/view/draft')) }),
         }),
         Button({
-          text: 'Review this branch',
+          text: 'Review the branch',
           variant: 'solid',
           tone: 'accent',
           visible: absent('/view/draft'),
-          onPress: action('review.start', { context: { reviewers: bind('/view/reviewers'), once: bind('/view/once') } }),
+          onPress: action('review.start', { context: startContext() }),
         }),
         Button({
           text: 'Review the pull request',
           variant: 'solid',
           tone: 'accent',
           visible: present('/view/draft'),
-          onPress: action('review.start', { context: { address: bind('/view/draft'), reviewers: bind('/view/reviewers'), once: bind('/view/once') } }),
+          onPress: action('review.start', { context: startContext(bind('/view/draft')) }),
         }),
       ],
     }),
+    Text({ text: 'Open a workspace to start a review in it.', muted: true, visible: bind('/noWorkspace') }),
   ],
 })
 
-const reviewList = Stack({
-  gap: 'sm',
+/** What the main area shows while no review is open: a new review, and what the list leaves out. */
+const startPage = Stack({
+  gap: 'md',
+  visible: call('not', { value: bind('/view/open') }),
   children: [
-    Select({ label: 'Project', labelHidden: true, value: bind('/view/project'), options: bind('/projects'), visible: bind('/several') }),
-    Stack({ children: each('/filters', 'key', EmptyState({ icon: 'check', title: bind('empty'), visible: forFilter(equals(bind('count'), 0)) })) }),
-    List({
-      label: 'Reviews',
-      children: each(
-        '/reviews',
-        'key',
-        ListItem({
-          title: bind('title'),
-          visible: inFilter,
-          current: equals(bind('key'), bind('/view/detail/key')),
-          onPress: action('review.open', { context: { project: bind('project'), id: bind('id') } }),
-          children: [
-            Row({
-              gap: 'xs',
-              align: 'center',
-              wrap: true,
-              children: [
-                Row({ gap: 'xs', align: 'center', children: each('agents', 'key', AgentIcon({ cli: bind('cli'), model: bind('model') })) }),
-                Badge({ text: bind('standing'), tone: bind('tone') }),
-                Row({ gap: 'xs', align: 'center', children: each('counts', 'key', Badge({ text: bind('text'), tone: bind('tone') })) }),
-                RelativeTime({ at: bind('createdAt'), format: 'short', muted: true }),
-                Text({ text: bind('projectName'), muted: true, visible: equals(bind('/view/project'), ALL) }),
-              ],
-            }),
-          ],
-        }),
-      ),
-    }),
-    Stack({ children: each('/filters', 'key', Text({ text: bind('more'), muted: true, visible: forFilter(present('more')) })) }),
+    startForm,
+    EmptyState({ icon: 'check', title: 'No reviews yet.', visible: bind('/none') }),
+    Text({ text: bind('/more'), muted: true, visible: present('/more') }),
   ],
 })
 
@@ -413,8 +405,8 @@ const openFinding = Stack({
       wrap: true,
       children: [
         Badge({ text: bind('severity'), tone: bind('tone') }),
-        Link({ text: where, visible: bind('/view/detail/here'), onPress: call('openFile', { path: bind('file'), line: bind('line') }) }),
-        Text({ text: where, muted: true, visible: call('not', { value: bind('/view/detail/here') }) }),
+        // The file opens in the review's own workspace, at the lines that the reviewer read.
+        Link({ text: where, onPress: call('openFile', { path: bind('file'), line: bind('line'), workspaceId: bind('/view/detail/workspaceId') }) }),
         // The reviewer is named by its place among the review's reviewers, so that no finding repeats its agent.
         ...Array.from({ length: LIMITS.reviewers }, (_, i) =>
           AgentIcon({ cli: bind(`/view/detail/reviewers/${i}/cli`), model: bind(`/view/detail/reviewers/${i}/model`), visible: equals(bind('reviewer'), i) }),
@@ -452,23 +444,26 @@ const openFinding = Stack({
   ],
 })
 
-const reviewDrawer = Drawer({
-  title: bind('/view/title'),
-  open: bind('/view/drawer'),
-  onClose: action('review.close'),
+/** The review that the viewer chose in the sidebar, in the main area. */
+const reviewPage = Stack({
+  gap: 'md',
+  visible: bind('/view/open'),
   children: [
     Stack({
-      gap: 'md',
+      gap: 'xs',
       children: [
-        Stack({
-          gap: 'xs',
-          children: [
-            Link({ text: bind('/view/detail/url'), href: bind('/view/detail/url'), visible: present('/view/detail/url') }),
-            Stack({
-              gap: 'xs',
-              children: each(
-                '/view/detail/reviewers',
-                'key',
+        Heading({ level: 1, text: bind('/view/title') }),
+        Link({ text: bind('/view/detail/url'), href: bind('/view/detail/url'), visible: present('/view/detail/url') }),
+        List({
+          label: 'Reviewers',
+          children: each(
+            '/view/detail/reviewers',
+            'key',
+            // A press on a reviewer brings its chat forward, from the review's workspace.
+            ListItem({
+              disabled: call('not', { value: bind('chat') }),
+              onPress: call('openChat', { id: bind('agentId'), workspaceId: bind('workspaceId') }),
+              children: [
                 Row({
                   gap: 'sm',
                   align: 'center',
@@ -479,118 +474,114 @@ const reviewDrawer = Drawer({
                     Text({ text: bind('words'), muted: bind('muted'), visible: present('words') }),
                   ],
                 }),
-              ),
+              ],
             }),
-            Text({ text: bind('/view/detail/standing'), visible: present('/view/detail/standing') }),
-            Row({
-              visible: and(bind('/view/detail/running'), operates),
-              children: [Button({ text: 'Stop the review', size: 'sm', variant: 'outline', tone: 'danger', onPress: action('review.stop') })],
-            }),
-          ],
+          ),
         }),
+        Text({ text: bind('/view/detail/standing'), visible: present('/view/detail/standing') }),
         Row({
-          gap: 'xs',
-          align: 'center',
-          wrap: true,
-          visible: and(bind('/view/detail/hasOpen'), operates),
-          children: [
-            AgentPicker({
-              label: 'Agent for the new chat',
-              cli: bind('/view/sendAgent/cli'),
-              model: bind('/view/sendAgent/model'),
-              visible: bind('/view/detail/send/picker'),
-            }),
-            Button({
-              text: bind('/view/detail/send/text'),
-              size: 'sm',
-              disabled: bind('/view/detail/send/disabled'),
-              onPress: action('findings.send', { context: { agent: bind('/view/sendAgent'), ids: bind('/view/detail/send/ids'), seen: bind('/view/detail/send/seen') } }),
-            }),
-            Button({
-              text: bind('/view/detail/post/text'),
-              size: 'sm',
-              icon: 'pull-request',
-              visible: bind('/view/detail/post/show'),
-              onPress: action('findings.post', { context: { ids: bind('/view/detail/post/ids') } }),
-            }),
-            Button({
-              text: bind('/view/detail/dismiss/text'),
-              size: 'sm',
-              variant: 'ghost',
-              visible: bind('/view/detail/dismiss/show'),
-              onPress: action('findings.dismiss', { context: { ids: bind('/view/detail/dismiss/ids') } }),
-            }),
-          ],
+          visible: and(bind('/view/detail/running'), operates),
+          children: [Button({ text: 'Stop the review', size: 'sm', variant: 'outline', tone: 'danger', onPress: action('review.stop') })],
         }),
-        Text({ text: bind('/view/detail/notice'), tone: 'warning', visible: present('/view/detail/notice') }),
-        Text({ text: 'No open findings.', muted: true, visible: bind('/view/detail/none') }),
-        Stack({ gap: 'md', children: each('/view/detail/open', 'id', openFinding) }),
+      ],
+    }),
+    Row({
+      gap: 'xs',
+      align: 'center',
+      wrap: true,
+      visible: and(bind('/view/detail/hasOpen'), operates),
+      children: [
+        AgentPicker({
+          label: 'Agent for the new chat',
+          cli: bind('/view/sendAgent/cli'),
+          model: bind('/view/sendAgent/model'),
+          visible: bind('/view/detail/send/picker'),
+        }),
+        Button({
+          text: bind('/view/detail/send/text'),
+          size: 'sm',
+          disabled: bind('/view/detail/send/disabled'),
+          onPress: action('findings.send', { context: { agent: bind('/view/sendAgent'), ids: bind('/view/detail/send/ids'), seen: bind('/view/detail/send/seen') } }),
+        }),
+        Button({
+          text: bind('/view/detail/post/text'),
+          size: 'sm',
+          icon: 'pull-request',
+          visible: bind('/view/detail/post/show'),
+          onPress: action('findings.post', { context: { ids: bind('/view/detail/post/ids') } }),
+        }),
+        Button({
+          text: bind('/view/detail/dismiss/text'),
+          size: 'sm',
+          variant: 'ghost',
+          visible: bind('/view/detail/dismiss/show'),
+          onPress: action('findings.dismiss', { context: { ids: bind('/view/detail/dismiss/ids') } }),
+        }),
+      ],
+    }),
+    Text({ text: bind('/view/detail/notice'), tone: 'warning', visible: present('/view/detail/notice') }),
+    Text({ text: 'No open findings.', muted: true, visible: bind('/view/detail/none') }),
+    Stack({ gap: 'md', children: each('/view/detail/open', 'id', openFinding) }),
+    Stack({
+      gap: 'xs',
+      visible: bind('/view/detail/hasDismissed'),
+      children: [
+        Separator({}),
         Stack({
           gap: 'xs',
-          visible: bind('/view/detail/hasDismissed'),
-          children: [
-            Separator({}),
-            Stack({
-              gap: 'xs',
-              children: each(
-                '/view/detail/dismissed',
-                'id',
-                Row({
-                  gap: 'sm',
-                  align: 'center',
-                  children: [
-                    Text({ text: bind('text'), muted: true, truncate: true }),
-                    IconButton({
-                      icon: 'refresh',
-                      label: 'Restore this finding',
-                      tooltip: 'Restore',
-                      variant: 'ghost',
-                      size: 'xs',
-                      visible: operates,
-                      onPress: action('finding.restore', { context: { id: bind('id') } }),
-                    }),
-                  ],
+          children: each(
+            '/view/detail/dismissed',
+            'id',
+            Row({
+              gap: 'sm',
+              align: 'center',
+              children: [
+                Text({ text: bind('text'), muted: true, truncate: true }),
+                IconButton({
+                  icon: 'refresh',
+                  label: 'Restore this finding',
+                  tooltip: 'Restore',
+                  variant: 'ghost',
+                  size: 'xs',
+                  visible: operates,
+                  onPress: action('finding.restore', { context: { id: bind('id') } }),
                 }),
-              ),
+              ],
             }),
-          ],
+          ),
         }),
       ],
     }),
   ],
 })
 
-const layout = Stack({ gap: 'md', children: [startForm, reviewList, reviewDrawer] })
+const layout = Stack({ gap: 'md', children: [startPage, reviewPage] })
 
-// ── The panel ───────────────────────────────────────────────────────────────
+// ── The door ────────────────────────────────────────────────────────────────
 
-type PanelDeps = {
+/** An open workspace, as the start form lists it. */
+export type OpenWorkspace = { id: string; name: string }
+
+type DoorDeps = {
   storage: ModuleStorageService
   reviews: Reviews
   projects: Projects
   poster: Poster
   gitInfo(workspaceId: string): Promise<ModuleWorkspaceGitInfoResult>
   defaultBase(folder: string): Promise<string | null>
+  /** The open workspaces that have a folder, where a review can start. */
+  workspaces(): Promise<OpenWorkspace[]>
   log(message: string): void
 }
 
 /**
- * How many components the panel may draw. BuildDog's reader draws at most
- * 5,000 for one surface, and it counts the rows that the filter hides too.
- * So the list holds only as many rows as fit beside the rest of the panel:
- * the start form and the drawer at the caps (`fixed`), two lines for each
- * project's filter, and at most `perRow` components for each row (the row,
- * its three agents, its standing, its four counts, its time and its project).
- * The drawer at the caps draws about 660: twenty for each of its 30
- * findings, and the rest around them. `fixed` leaves room beside that.
+ * How much the list in the sidebar may hold. BuildDog draws at most 1,000
+ * rows, and measures at most 256 KiB of their text. The list keeps well
+ * under that, and so under the shared model's 448 KiB with the rest of it.
  */
-export const DRAWN = { components: 5000, fixed: 760, perProject: 2, perRow: 14 } as const
+export const NAV = { rows: DOOR_NAV_MAX_ITEMS, bytes: Math.min(DOOR_NAV_MAX_BYTES - 56 * 1024, 200 * 1024) } as const
 /** A project's newest reviews that the list keeps however many other projects have newer ones. */
 const FLOOR = 5
-/** The most that the list may measure, under the shared model's 448 KiB, with room for the rest of the model. */
-const LIST_BUDGET = 400 * 1024
-/** What a project's option and filter measure, beside its name: their keys, values and sentences at their longest. */
-const PROJECT_BYTES = 300
 
 /**
  * The most that the open review may measure. A viewer's own data holds at
@@ -631,22 +622,31 @@ export function measure(value: unknown): number {
   return Object.entries(value).reduce((sum, [key, each]) => (each === undefined ? sum : sum + key.length + measure(each)), 8)
 }
 
-export function createPanel(deps: PanelDeps) {
+/** What a row of the list measures as BuildDog measures the list: the UTF-8 bytes of its text. */
+const navBytes = (item: ExtensionDoorNavItem): number =>
+  [item.id, item.label, item.detail ?? '', item.section ?? ''].reduce((sum, text) => sum + Buffer.byteLength(text), 0)
+
+/** A row's line under its title: where the review stands, and its open findings by severity. */
+function rowDetail(row: ReviewRow): string {
+  const counts = SEVERITIES.filter((severity) => row.counts[severity] > 0).map((severity) => `${row.counts[severity]} ${severity}`)
+  return [standing(row).text, ...counts].join(', ')
+}
+
+export function createDoor(deps: DoorDeps) {
   const { reviews, projects } = deps
 
   /** Every project's reviews, newest first, as its index last said. */
   const rows = new Map<string, ReviewRow[]>()
-  /** The project of each workspace that has opened the panel. */
-  const hereOf = new Map<string, string>()
-  /** The folder of each workspace that has opened the panel. */
-  const folderOf = new Map<string, string>()
   const roots = new Map<string, string>()
-  /** The workspaces whose shared model is loaded, which every change is written to. */
-  const loaded = new Set<string | null>()
+  /** Whether the door's shared model is loaded, which every change is written to. */
+  let loaded = false
   /** The review that each viewer has open. */
   const opened = new Map<string, Opened>()
   let reviewerChoice: AgentChoice[] = [{ ...DEFAULT_REVIEWER }]
   let sendAgent: AgentChoice = { cli: 'claude-code' }
+  /** The open workspaces that a review can start in, and the one that the last start chose. */
+  let workspaces: WorkspaceOption[] = []
+  let lastWorkspace = ''
 
   const remember = (root: string): string => {
     const key = projectKey(root)
@@ -659,12 +659,21 @@ export function createPanel(deps: PanelDeps) {
     rows.set(root, await reviews.list(root))
   }
 
+  const readWorkspaces = async (): Promise<void> => {
+    try {
+      const open = await deps.workspaces()
+      workspaces = open.map((each) => ({ value: each.id, label: short(each.name || each.id, DOOR_NAV_MAX_TEXT_CHARS) }))
+    } catch (error) {
+      deps.log(`Reviews could not list the open workspaces: ${read.messageOf(error)}`)
+    }
+  }
+
   const readChoice = async (key: string): Promise<unknown> => {
     const stored = await deps.storage.get({ key })
     return stored.ok && stored.found ? stored.value : undefined
   }
 
-  // Everything that the panel needs before its first viewer: each project's list, and the owner's choices.
+  // Everything that the door needs before its first viewer: each project's list, and the owner's choices.
   let started: Promise<void> | null = null
   const start = (): Promise<void> => {
     started ??= (async () => {
@@ -672,7 +681,7 @@ export function createPanel(deps: PanelDeps) {
         try {
           await readRows(root)
         } catch (error) {
-          deps.log(`Reviews could not read the reviews of a project for its panel: ${read.messageOf(error)}`)
+          deps.log(`Reviews could not read the reviews of a project for its door: ${read.messageOf(error)}`)
         }
       }
       const chosen = await readChoice(REVIEWERS_KEY)
@@ -708,92 +717,61 @@ export function createPanel(deps: PanelDeps) {
     return names
   }
 
-  function rowData(project: string, projectName: string, row: ReviewRow): RowData {
-    const where = standing(row)
-    return {
-      key: rowKey(project, row.id),
-      project,
-      projectName,
-      id: row.id,
-      title: subjectName(row.subject),
-      standing: where.text,
-      tone: where.tone,
-      agents: row.reviewers.filter((each) => each.cli).map((each, i) => ({ key: String(i), cli: each.cli, ...(each.model ? { model: each.model } : {}) })),
-      counts: SEVERITIES.filter((severity) => row.counts[severity] > 0).map((severity) => ({
-        key: severity,
-        text: `${row.counts[severity]} ${severity}`,
-        tone: SEVERITY_TONE[severity],
-      })),
-      createdAt: row.createdAt,
-    }
+  /** The project and the review that a row of the list names, or null when the row is not one. */
+  const rowOfKey = (key: unknown): { root: string; id: string } | null => {
+    if (typeof key !== 'string') return null
+    const at = key.indexOf('-')
+    const root = at > 0 ? roots.get(key.slice(0, at)) : undefined
+    return root === undefined ? null : { root, id: key.slice(at + 1) }
   }
 
   /**
-   * The projects that a workspace's filter lists: the workspace's own, then
-   * each project that has reviews, the one with the newest review first. A
-   * project costs its two lines in the panel and its newest few rows, which
-   * the list always keeps, and the filter lists as many as the panel can
-   * draw and the model can hold, as the list itself is budgeted. Every
-   * project with a running review is listed, since its review always shows.
+   * The door's shared model. The list holds as many reviews as BuildDog
+   * draws in the sidebar (NAV): every review that is running, each project's
+   * newest few, and then the newest of the rest. The projects follow one
+   * another by their newest review, and each project's reviews are newest
+   * first. The model says how many older reviews the list leaves out.
    */
-  function listedProjects(workspaceId: string | null, names: Map<string, string>) {
-    const own = workspaceId === null ? undefined : roots.get(hereOf.get(workspaceId) ?? '')
-    const candidates = [...rows.entries()]
-      .filter(([root, list]) => list.length > 0 || root === own)
-      .map(([root, list]) => ({ root, key: projectKey(root), name: names.get(root) ?? root, list }))
-      .sort((a, b) => Number(b.root === own) - Number(a.root === own) || (b.list[0]?.createdAt ?? 0) - (a.list[0]?.createdAt ?? 0))
-    let drawn = DRAWN.fixed + DRAWN.perProject
-    let size = 0
-    const listed: typeof candidates = []
-    for (const each of candidates) {
-      const floor = each.list.slice(0, FLOOR)
-      const cost = DRAWN.perProject + DRAWN.perRow * floor.length
-      const bytes = PROJECT_BYTES + each.name.length + floor.reduce((sum, row) => sum + measure(rowData(each.key, each.name, row)), 0)
-      const running = each.list.some((row) => row.state === 'running')
-      if (!running && each.root !== own && (drawn + cost > DRAWN.components || size + bytes > LIST_BUDGET)) continue
-      listed.push(each)
-      drawn += cost
-      size += bytes
-    }
-    return { listed: listed.sort((a, b) => a.name.localeCompare(b.name)), unlisted: candidates.length - listed.length }
-  }
-
-  /**
-   * A workspace's shared model: the reviews of the projects that its filter
-   * lists, newest first. The list holds as many as the panel can draw
-   * (DRAWN): each project's newest few, then the newest of the rest, and
-   * every review that is running. It says how many older reviews it leaves
-   * out, for every project and for each one.
-   */
-  function sharedModel(workspaceId: string | null): SharedModel {
+  function sharedModel(): SharedModel {
     const names = projectNames()
-    const { listed } = listedProjects(workspaceId, names)
-    const unlisted = [...rows.values()].reduce((sum, list) => sum + list.length, 0) - listed.reduce((sum, each) => sum + each.list.length, 0)
-    const all = listed.flatMap(({ key, name, list }) => list.map((row, i) => ({ row, rank: i, data: rowData(key, name, row) })))
+    const all = [...rows.entries()].flatMap(([root, list]) => {
+      const project = projectKey(root)
+      const section = short(names.get(root) ?? root, DOOR_NAV_MAX_TEXT_CHARS)
+      return list.map((row, rank) => ({
+        root,
+        row,
+        rank,
+        item: {
+          id: rowKey(project, row.id),
+          label: short(subjectName(row.subject), DOOR_NAV_MAX_TEXT_CHARS),
+          detail: rowDetail(row),
+          section,
+        } satisfies ExtensionDoorNavItem,
+      }))
+    })
     all.sort((a, b) => b.row.createdAt - a.row.createdAt)
-    const room = Math.max(0, Math.floor((DRAWN.components - DRAWN.fixed - DRAWN.perProject * (listed.length + 1)) / DRAWN.perRow))
-    const kept = new Set(all.filter((each) => each.row.state === 'running' || each.rank < FLOOR).slice(0, room))
-    for (const each of all) if (kept.size < room) kept.add(each)
-    for (const each of all) if (each.row.state === 'running') kept.add(each)
-    // A list of the longest rows could still pass the model's size before it reaches the room above.
-    let size = listed.reduce((sum, each) => sum + PROJECT_BYTES + each.name.length, 0) + all.reduce((sum, each) => sum + (kept.has(each) ? measure(each.data) : 0), 0)
-    for (const each of [...all].reverse()) {
-      if (size <= LIST_BUDGET) break
-      if (!kept.has(each) || each.row.state === 'running') continue
-      kept.delete(each)
-      size -= measure(each.data)
+    const kept = new Set<(typeof all)[number]>()
+    let bytes = 0
+    const keep = (each: (typeof all)[number], always = false): void => {
+      if (kept.has(each)) return
+      const size = navBytes(each.item)
+      if (!always && (kept.size >= NAV.rows || bytes + size > NAV.bytes)) return
+      kept.add(each)
+      bytes += size
     }
-    const shown = all.filter((each) => kept.has(each)).map((each) => each.data)
-    const left = (project: string | null) => all.filter((each) => !kept.has(each) && (project === null || each.data.project === project)).length
-    const more = (count: number) => (count === 0 ? '' : `${plural(count, 'older review')} ${count === 1 ? 'is' : 'are'} not shown, to keep the panel small.`)
+    for (const each of all) if (each.row.state === 'running') keep(each, true)
+    for (const each of all) if (each.rank < FLOOR) keep(each)
+    for (const each of all) keep(each)
+    const order: string[] = []
+    for (const each of all) if (kept.has(each) && !order.includes(each.root)) order.push(each.root)
+    const items = order.flatMap((root) => all.filter((each) => each.root === root && kept.has(each)).map((each) => each.item))
+    const left = all.length - kept.size
     return {
-      several: listed.length > 1,
-      projects: [{ value: ALL, label: 'Every project' }, ...listed.map(({ key, name }) => ({ value: key, label: name }))],
-      filters: [
-        { key: ALL, count: all.length + unlisted, empty: 'No reviews yet.', more: more(left(null) + unlisted) },
-        ...listed.map(({ key, list }) => ({ key, count: list.length, empty: 'No reviews in this project yet.', more: more(left(key)) })),
-      ],
-      reviews: shown,
+      nav: { items, create: { label: 'New review' } },
+      workspaces,
+      noWorkspace: workspaces.length === 0,
+      none: all.length === 0,
+      more: left === 0 ? '' : `${plural(left, 'older review')} ${left === 1 ? 'is' : 'are'} not listed, to keep the list short. An agent still reads ${left === 1 ? 'it' : 'them'} with review_list.`,
     }
   }
 
@@ -837,7 +815,7 @@ export function createPanel(deps: PanelDeps) {
       key: rowKey(project, review.id),
       notice: notices.get(reviewKey(state.root, state.id)) ?? '',
       standing: standing(review).sentence,
-      here: state.here,
+      workspaceId: review.workspaceId,
       url: review.subject.kind === 'pull_request' ? review.subject.url : '',
       running: review.state === 'running',
       reviewers: review.reviewers.map((reviewer, i) => {
@@ -854,6 +832,9 @@ export function createPanel(deps: PanelDeps) {
           key: String(i),
           cli: reviewer.cli,
           ...(reviewer.model ? { model: reviewer.model } : {}),
+          agentId: reviewer.agentId,
+          workspaceId: reviewer.workspaceId || review.workspaceId,
+          chat: reviewer.agentId !== '',
           verdict,
           tone,
           working,
@@ -879,7 +860,7 @@ export function createPanel(deps: PanelDeps) {
     }
   }
 
-  /** Writes the review that a viewer has open into its view, or closes the drawer when the review is gone. */
+  /** Writes the review that a viewer has open into its view, or lets go of it when the review is gone. */
   async function showDetail(viewerId: string, view: SurfaceViewWriter): Promise<void> {
     const state = opened.get(viewerId)
     if (!state) return
@@ -889,8 +870,9 @@ export function createPanel(deps: PanelDeps) {
     } catch (error) {
       if (error instanceof read.OpError && error.code === 'not_found') {
         opened.delete(viewerId)
-        view.write('/view/drawer', false)
+        view.write('/view/open', false)
         view.write('/view/detail', EMPTY_DETAIL)
+        view.remove(SURFACE_DOOR_NAV_SELECTED_PATH)
         return
       }
       throw error
@@ -901,21 +883,22 @@ export function createPanel(deps: PanelDeps) {
     if (state.expanded && !open.has(state.expanded)) state.expanded = null
     view.write('/view/title', subjectName(review.subject))
     view.write('/view/detail', fitDetail(detailOf(review, state, projectKey(state.root))))
+    view.write('/view/open', true)
   }
 
   // ── Keeping every viewer up to date ──────────────────────────────────────
 
-  // Every read of the reviews that ends in a write to the panel goes through
+  // Every read of the reviews that ends in a write to the door goes through
   // one queue, the presses' as well as the changes', so that a read that
   // started earlier never writes over what a later one wrote.
   let queue: Promise<void> = Promise.resolve()
   // BuildDog ends a call when it answers, and refuses anything that work set
   // going by that call asks of it afterwards. A change that an agent's tool
-  // call or a panel's load sets going is read after that call has answered,
-  // so the queue runs as the extension's own work instead. The panel is made
+  // call or the door's load sets going is read after that call has answered,
+  // so the queue runs as the extension's own work instead. The door is made
   // in `activate`, and a background extension's own work may call BuildDog at
   // any time.
-  const ownWork = new AsyncResource('reviews-panel')
+  const ownWork = new AsyncResource('reviews-door')
 
   /** Runs `work` on the queue, as the extension's own work, and answers what it answers. */
   function serial<T>(work: () => Promise<T>): Promise<T> {
@@ -950,22 +933,30 @@ export function createPanel(deps: PanelDeps) {
     }
   }
 
-  /** Writes each workspace's list to its model, for every workspace that has the panel open, and lets go of the ones that nobody views. */
+  /** Writes the list to the door's model while it is loaded, and lets go of the model once nobody views it. */
   async function broadcast(): Promise<void> {
-    for (const workspaceId of [...loaded]) {
-      if (panel.viewers(workspaceId).length === 0 && panel.forget(workspaceId)) {
-        loaded.delete(workspaceId)
-        continue
-      }
-      const shared = panel.model(workspaceId)
-      await shared.ready()
-      shared.replace(sharedModel(workspaceId))
+    if (!loaded) return
+    if (panel.viewers(null).length === 0 && panel.forget(null)) {
+      loaded = false
+      return
     }
+    const shared = panel.model(null)
+    await shared.ready()
+    shared.replace(sharedModel())
   }
 
   /** Called by the reviews whenever a project's reviews change. */
   function changed(root: string): void {
-    serial(() => refresh(root)).catch((error: unknown) => deps.log(`Reviews could not update its panel: ${read.messageOf(error)}`))
+    serial(() => refresh(root)).catch((error: unknown) => deps.log(`Reviews could not update its door: ${read.messageOf(error)}`))
+  }
+
+  /** Called when a workspace opens or closes: the start form's choice of workspace follows. */
+  function workspacesChanged(): void {
+    serial(async () => {
+      if (!loaded) return
+      await readWorkspaces()
+      await broadcast()
+    }).catch((error: unknown) => deps.log(`Reviews could not update its door: ${read.messageOf(error)}`))
   }
 
   /** Writes a viewer's open review again, in its turn on the queue. */
@@ -973,10 +964,11 @@ export function createPanel(deps: PanelDeps) {
 
   // ── What the presses do ──────────────────────────────────────────────────
 
-  type Event = SurfaceActionEvent<SharedModel>
+  // Every handler reads the shared model at most, so one type serves the actions and the view actions.
+  type Event = SurfaceViewActionEvent<SharedModel>
   type Handler = (event: Event) => Promise<void> | void
 
-  /** A handler whose refusals of input and of the operation become the viewer's sentence, and which waits for the panel to catch up. */
+  /** A handler whose refusals of input and of the operation become the viewer's sentence, and which waits for the door to catch up. */
   const handler =
     (work: Handler): Handler =>
     async (event) => {
@@ -992,10 +984,16 @@ export function createPanel(deps: PanelDeps) {
       }
     }
 
-  /** The review that the viewer has open. A press on it lets go of what the last send or post left to say, for every viewer. */
-  const openedBy = (event: Event): Opened => {
+  /** The review that the viewer has open. */
+  const openIn = (event: Event): Opened => {
     const state = opened.get(event.viewer.id)
     if (!state) throw new read.OpError('not_found', 'Open a review first.')
+    return state
+  }
+
+  /** The review that the viewer has open. A press on it lets go of what the last send or post left to say, for every viewer. */
+  const openedBy = (event: Event): Opened => {
+    const state = openIn(event)
     if (notices.delete(reviewKey(state.root, state.id))) changed(state.root)
     return state
   }
@@ -1031,7 +1029,7 @@ export function createPanel(deps: PanelDeps) {
   /**
    * Refuses a press that would start or drive a chat when the viewer may not.
    * BuildDog checks the call itself against the viewer who pressed, because
-   * the panel makes it inside the press. This only says so in a plain sentence
+   * the door makes it inside the press. This only says so in a plain sentence
    * before anything is recorded.
    */
   const mayChat = (event: Event, need: 'conversation:create' | 'conversation:operate', what: string): void => {
@@ -1067,68 +1065,75 @@ export function createPanel(deps: PanelDeps) {
   const usedStarts = new Set<string>()
   const USED_STARTS = 1000
 
-  /**
-   * Whether a review's files open in a workspace: only in the review's own
-   * workspace, or in one on the same folder. A git worktree is the same
-   * project as its main checkout, but another checkout, often on another
-   * branch, so a file there is not the file that the reviewer read.
-   */
-  const inReviewFolder = async (workspaceId: string | null, review: Review): Promise<boolean> => {
-    if (workspaceId === null) return false
-    if (workspaceId === review.workspaceId) return true
-    const folder = folderOf.get(workspaceId)
-    if (folder === undefined) return false
-    if (review.subject.kind === 'branch') return review.subject.folder === folder
-    try {
-      return (await projects.of(review.workspaceId)).folder === folder
-    } catch {
-      return false
-    }
-  }
-
+  /** Opens a review in the viewer, the first open finding expanded, and selects its row in the list. */
   const openReview = async (event: Event, root: string, id: string): Promise<void> => {
     const review = await reviews.get(root, id)
     const first = ordered(review.findings).find((finding) => finding.state === 'open')
-    opened.set(event.viewer.id, { root, id, here: await inReviewFolder(event.workspaceId, review), checked: new Set(), expanded: first?.id ?? null })
+    opened.set(event.viewer.id, { root, id, checked: new Set(), expanded: first?.id ?? null })
     await redraw(event.viewer.id, event.view)
-    event.view.write('/view/drawer', true)
+    event.view.write(SURFACE_DOOR_NAV_SELECTED_PATH, rowKey(projectKey(root), id))
   }
 
-  /** Starts the review that a press asks for, and answers where it is recorded. */
+  /** Lets go of the viewer's open review, so that the main area starts a new one. */
+  const closeReview = (event: Event): void => {
+    opened.delete(event.viewer.id)
+    event.view.write('/view/open', false)
+    event.view.write('/view/detail', EMPTY_DETAIL)
+    event.view.remove(SURFACE_DOOR_NAV_SELECTED_PATH)
+  }
+
+  /** Starts the review that a press asks for, in the workspace that it chose, and answers where it is recorded. */
   const startReview = async (event: Event): Promise<{ root: string; id: string }> => {
     const chosen = choicesOf(event.context.reviewers, LIMITS.reviewers)
     const address = typeof event.context.address === 'string' ? event.context.address.trim() : ''
-    if (!event.workspaceId) throw new read.OpError('not_allowed', 'Open this panel in a project to review its branch.')
-    const { root, folder } = await projects.of(event.workspaceId)
+    const workspaceId = event.context.workspace
+    if (typeof workspaceId !== 'string' || !workspaces.some((each) => each.value === workspaceId))
+      throw new read.InputError(workspaces.length === 0 ? 'Open a workspace to start a review in it.' : 'Choose the workspace to review in.')
+    const { root, folder } = await projects.of(workspaceId)
     let subject: Subject
     if (address) {
       subject = { kind: 'pull_request', ...read.pullRequest(address, 'The address') }
     } else {
-      const git = await deps.gitInfo(event.workspaceId)
-      if (!git.ok) throw new read.OpError('not_allowed', `This workspace's folder is not a git repository that Reviews can read: ${git.message}`)
-      if (!git.branch) throw new read.OpError('not_allowed', 'This workspace is not on a branch. Paste a pull request’s address instead.')
+      const git = await deps.gitInfo(workspaceId)
+      if (!git.ok) throw new read.OpError('not_allowed', `That workspace's folder is not a git repository that Reviews can read: ${git.message}`)
+      if (!git.branch) throw new read.OpError('not_allowed', 'That workspace is not on a branch. Paste a pull request’s address instead.')
       subject = { kind: 'branch', folder, branch: read.branchToReview(git.branch), base: await deps.defaultBase(folder) }
     }
     // The choice is kept where a review that an agent asks for reads it too.
     reviewerChoice = chosen
+    lastWorkspace = workspaceId
     const saved = await deps.storage.set({ key: REVIEWERS_KEY, value: chosen })
     if (!saved.ok) deps.log(`Reviews could not keep the reviewers that the owner chose: ${saved.message}`)
     // The review is recorded, and its reviewers' chats are created in this press, so that BuildDog
     // checks them against the viewer who pressed. The press waits for them only up to a bound.
-    const review = await reviews.begin(root, { workspaceId: event.workspaceId, subject, reviewers: chosen })
+    const review = await reviews.begin(root, { workspaceId, subject, reviewers: chosen })
     return { root, id: review.id }
   }
 
-  const actions: Record<string, Handler> = {
-    'review.open': handler(async (event) => {
-      const root = roots.get(String(event.context.project ?? ''))
-      if (!root) throw new read.OpError('not_found', 'That project’s reviews are no longer here.')
-      await openReview(event, root, read.reviewId(event.context))
+  /** What a press does that changes only what the viewer sees, which a device that may only look may do too. */
+  const viewActions: Record<string, Handler> = {
+    // A press on a row of the list. The row is selected in the viewer already.
+    'nav.select': handler(async (event) => {
+      const row = rowOfKey(event.context.id)
+      if (!row) {
+        closeReview(event)
+        throw new read.OpError('not_found', 'That review is no longer here.')
+      }
+      await openReview(event, row.root, read.reviewId({ id: row.id }))
     }),
 
-    'review.close': (event) => {
-      opened.delete(event.viewer.id)
-      event.view.write('/view/detail', EMPTY_DETAIL)
+    'finding.expand': handler(async (event) => {
+      const state = openIn(event)
+      const id = findingId(event)
+      state.expanded = event.context.$event === true ? id : state.expanded === id ? null : state.expanded
+      await redraw(event.viewer.id, event.view)
+    }),
+  }
+
+  const actions: Record<string, Handler> = {
+    // The list's "New review" row: the main area starts a new review.
+    'nav.create': (event) => {
+      closeReview(event)
     },
 
     'reviewer.add': handler((event) => {
@@ -1148,7 +1153,7 @@ export function createPanel(deps: PanelDeps) {
     }),
 
     'review.start': handler(async (event) => {
-      // Each start that the panel offers can be used once. The view holds the next one.
+      // Each start that the door offers can be used once. The view holds the next one.
       const once = event.context.once
       if (typeof once !== 'string' || once.length === 0 || once.length > LIMITS.id) throw new read.InputError('This press could not be read. Press again.')
       if (usedStarts.has(once)) throw new read.OpError('conflict', 'That review was started already.')
@@ -1182,13 +1187,6 @@ export function createPanel(deps: PanelDeps) {
       const id = findingId(event)
       if (event.context.$event === true) state.checked.add(id)
       else state.checked.delete(id)
-      await redraw(event.viewer.id, event.view)
-    }),
-
-    'finding.expand': handler(async (event) => {
-      const state = openedBy(event)
-      const id = findingId(event)
-      state.expanded = event.context.$event === true ? id : state.expanded === id ? null : state.expanded
       await redraw(event.viewer.id, event.view)
     }),
 
@@ -1280,53 +1278,43 @@ export function createPanel(deps: PanelDeps) {
   }
 
   const panel: SurfacePanel<SharedModel> = definePanel<SharedModel>({
-    id: PANEL_ID,
+    id: DOOR_ID,
     layout,
-    async load(workspaceId) {
+    async load() {
       await start()
-      if (workspaceId) {
-        try {
-          const { root, folder } = await projects.of(workspaceId)
-          hereOf.set(workspaceId, remember(root))
-          folderOf.set(workspaceId, folder)
-          // The workspace's own project is listed in its own filter, even before it has a review.
-          // Other workspaces list it once it has one, which every change brings them.
-          if (!rows.has(root)) await readRows(root)
-        } catch (error) {
-          // A workspace with no project folder sees every project's reviews, and starts none.
-          if (!(error instanceof read.OpError)) throw error
-        }
-      }
-      // From here every change is written to this workspace's model too, so the list that it starts with is never stale.
-      loaded.add(workspaceId)
-      return sharedModel(workspaceId)
+      await readWorkspaces()
+      // From here every change is written to the model, so the list that it starts with is never stale.
+      loaded = true
+      return sharedModel()
     },
-    view({ workspaceId, invoker }) {
-      const here = workspaceId ? (hereOf.get(workspaceId) ?? '') : ''
+    view({ invoker }) {
       return {
-        project: here || ALL,
         // BuildDog refuses every action of a device that may only look, so it is shown none.
         canOperate: invoker.clientId === 'owner' || invoker.grants.includes('extension:operate'),
         // The reader draws nothing whose condition reads a path that holds nothing, so the
         // draft is held as empty, and the start buttons can tell whether an address was typed.
         draft: '',
+        // The workspace that a start goes in: the one that the last start chose, or else the first.
+        workspace: workspaces.some((each) => each.value === lastWorkspace) ? lastWorkspace : (workspaces[0]?.value ?? ''),
         reviewers: reviewerRows(reviewerChoice),
         canAdd: reviewerChoice.length < LIMITS.reviewers,
         sendAgent: agentOnly(sendAgent),
         // The start that a press of this viewer uses, once.
         once: randomUUID(),
-        drawer: false,
-        title: 'Review',
+        open: false,
+        title: '',
         detail: EMPTY_DETAIL,
       }
     },
     actions,
+    viewActions,
   })
 
   return {
     panel,
     changed,
-    /** Resolves once every change so far has reached the panel's viewers. */
+    workspacesChanged,
+    /** Resolves once every change so far has reached the door's viewers. */
     async idle(): Promise<void> {
       do {
         await Promise.allSettled([...working])
@@ -1337,4 +1325,4 @@ export function createPanel(deps: PanelDeps) {
   }
 }
 
-export type ReviewsPanel = ReturnType<typeof createPanel>
+export type ReviewsDoor = ReturnType<typeof createDoor>

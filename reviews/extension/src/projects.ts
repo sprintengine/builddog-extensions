@@ -1,16 +1,16 @@
 // Which project a call is about.
 //
-// Reviews are kept per project. A call names a workspace (the panel passes the
-// one that it was opened in, and a tool call's metadata carries the calling
-// chat's), and BuildDog's workspace context answers that workspace's folder.
+// Reviews are kept per project. A call names a workspace (the door passes the
+// one that the person chose to start a review in, and a tool call's metadata
+// carries the calling chat's), and BuildDog's workspace context answers that
+// workspace's folder.
 // A chat in a git worktree belongs to the same project as the main checkout,
 // so `projectRootOf` follows a worktree's `.git` file to its main checkout, as
 // BuildDog does for its own store.
 //
 // The extension keeps the list of projects that have reviews in its global
 // store, so that when it starts it can find the reviewers that were running,
-// and so that the panel lists them. A project joins it with its first review,
-// not when a workspace of it is only looked at.
+// and so that the door lists them. A project joins it with its first review.
 
 import { lstatSync, readFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'

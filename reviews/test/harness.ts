@@ -5,7 +5,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 
 import { EXTENSION_HOST_SERVICES, type MainHost, type McpConnectionMetadata, type McpToolResult } from '@builddog/extension-sdk'
 import type { SurfaceInvoker, SurfacePanelServer } from '@builddog/extension-sdk/surfaces'
-import { createFakeMainHost } from '@builddog/extension-sdk/testing'
+import { createFakeMainHost, type OpenedSurface } from '@builddog/extension-sdk/testing'
 
 import { createWorker } from '../extension/src/main'
 import type { Finding, Review } from '../extension/src/model'
@@ -260,7 +260,7 @@ export async function setup(options: SetupOptions = {}) {
       // The panel's work can set the reviews' going, and the other way round.
       for (let round = 0; round < 10; round++) {
         await worker.reviews.idle()
-        await worker.panel.idle()
+        await worker.door.idle()
       }
     },
     /** Ends a reviewer chat's turn, as the agent stopping would. */
@@ -298,4 +298,11 @@ export function finding(more: Partial<Finding> = {}): Record<string, unknown> {
     detail: 'The handler is bound on every render.',
     ...more,
   }
+}
+
+/** Presses the row of the door's list that `label` names, as the person does in the sidebar. */
+export async function choose(view: OpenedSurface, label: string): Promise<void> {
+  const row = view.nav()?.items.find((item) => item.label === label)
+  if (!row) throw new Error(`The list has no row "${label}".`)
+  await view.selectNavRow(row.id)
 }

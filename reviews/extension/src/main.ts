@@ -11,7 +11,7 @@ import { execFile } from 'node:child_process'
 import { getConversationService, getGitHubService, getModuleStorage, type MainHost, WorkspaceContextToken } from '@builddog/extension-sdk'
 
 import { createPoster } from './github'
-import { createPanel, type ReviewsPanel } from './panel'
+import { createDoor, type ReviewsDoor } from './door'
 import { createProjects } from './projects'
 import { createReviews } from './reviews'
 import { createTools } from './tools'
@@ -51,8 +51,8 @@ export function createWorker(studio: MainHost, options: WorkerOptions = {}) {
   const defaultBase = options.defaultBase ?? gitDefaultBase
   const gitInfo = (workspaceId: string) => studio.getWorkspaceGitInfo(workspaceId)
   const log = (message: string) => console.warn(message)
-  // The panel hears every change to a project's reviews. It is made once the reviews are, which it reads.
-  let panel: ReviewsPanel | null = null
+  // The door hears every change to a project's reviews. It is made once the reviews are, which it reads.
+  let door: ReviewsDoor | null = null
 
   const reviews = createReviews({
     storage,
@@ -61,7 +61,7 @@ export function createWorker(studio: MainHost, options: WorkerOptions = {}) {
     gitInfo,
     defaultBase,
     now,
-    changed: (root) => panel?.changed(root),
+    changed: (root) => door?.changed(root),
     log,
     ...(options.sendWait !== undefined ? { sendWait: options.sendWait } : {}),
     ...(options.startBound !== undefined ? { startBound: options.startBound } : {}),
@@ -69,15 +69,26 @@ export function createWorker(studio: MainHost, options: WorkerOptions = {}) {
 
   studio.registerMcpTools(createTools({ reviews, projects }))
   const poster = createPoster({ github: studio.supports('github') ? getGitHubService(studio) : null, reviews, now })
-  panel = createPanel({ storage, reviews, projects, poster, gitInfo, defaultBase, log })
-  // A BuildDog that cannot serve a surface panel throws when one is registered, so the worker asks first.
-  if (studio.supports('surface-panels')) studio.registerPanels([panel.panel])
+  const workspaceContext = studio.getService(WorkspaceContextToken)
+  const workspaces = async () =>
+    ((await workspaceContext?.list()) ?? []).filter((each) => each.folderPath).map((each) => ({ id: each.id, name: each.name }))
+  door = createDoor({ storage, reviews, projects, poster, gitInfo, defaultBase, workspaces, log })
+  // A BuildDog that cannot serve a surface door throws when one is registered, so the worker asks first.
+  if (studio.supports('surface-panels')) studio.registerPanels([door.panel])
+  // The start form lists the open workspaces, so it follows them as they open and close.
+  const heard: Array<{ dispose(): void }> = []
+  if (studio.supports('events')) {
+    for (const event of ['workspace.created', 'workspace.removed'] as const) heard.push(studio.events.on(event, () => door?.workspacesChanged()))
+  }
 
   // Reviewers that were running when the worker last stopped are found again.
   const resumed = reviews.resume().catch((error: unknown) => console.warn(`Reviews could not find its running reviewers: ${String(error)}`))
-  studio.onShutdownBegin(() => reviews.close())
+  studio.onShutdownBegin(() => {
+    for (const each of heard) each.dispose()
+    reviews.close()
+  })
 
-  return { reviews, projects, panel, poster, resumed }
+  return { reviews, projects, door, poster, resumed }
 }
 
 export function activate(studio: MainHost): void {

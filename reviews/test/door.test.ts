@@ -1,19 +1,22 @@
-// The panel, opened in the SDK's headless viewer against the real worker on
-// the fake host, as every BuildDog client opens it: starting a review, the
-// list that every viewer shares and the filter that each keeps, the open
-// review in the viewer's own data, and what the owner does with findings.
-// Then the panel's data at the caps, measured against BuildDog's limits.
+// The door, opened in the SDK's headless viewer against the real worker on
+// the fake host, as every BuildDog client opens it, in no workspace: the list
+// in the sidebar that every viewer shares, starting a review in the workspace
+// that the person chooses, the open review in the viewer's own data, and what
+// the owner does with findings. Then the door's data at the caps, measured
+// against BuildDog's limits.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { doorNavProblem } from '@builddog/extension-sdk'
 import { openSurface, type OpenedSurface } from '@builddog/extension-sdk/testing'
 
+import { DETAIL_BUDGET, fitDetail, measure, NAV, standing } from '../extension/src/door'
 import { LIMITS, type Review, type ReviewIndex, rowOf } from '../extension/src/model'
-import { DETAIL_BUDGET, DRAWN, fitDetail, measure, projectKey, standing } from '../extension/src/panel'
-import { asChat, asReviewer, finding, ROOT, SITE, setup } from './harness'
+import { asChat, asReviewer, choose, finding, ROOT, SITE, setup } from './harness'
 
 type World = Awaited<ReturnType<typeof setup>>
+type Invoker = NonNullable<Parameters<typeof openSurface>[1]>['invoker']
 
 /** The runtimes that the agent pickers list, each with a model. */
 const RUNTIMES = [
@@ -21,8 +24,9 @@ const RUNTIMES = [
   { id: 'codex', label: 'Codex', available: true, models: [{ id: 'gpt-6.1-sol', label: 'GPT 6.1 Sol' }], lastSelected: false },
 ]
 
-async function open(world: World, workspaceId = 'ws-app'): Promise<OpenedSurface> {
-  const view = await openSurface(world.fake, { panelId: 'reviews', workspaceId, chatRuntimes: RUNTIMES })
+/** Opens the door as BuildDog does, in no workspace. */
+async function open(world: World, invoker?: Invoker): Promise<OpenedSurface> {
+  const view = await openSurface(world.fake, { panelId: 'reviews', chatRuntimes: RUNTIMES, ...(invoker ? { invoker } : {}) })
   await view.settled()
   return view
 }
@@ -33,7 +37,8 @@ async function settle(world: World, ...views: OpenedSurface[]): Promise<void> {
   for (const view of views) await view.settled()
 }
 
-const titles = (view: OpenedSurface): unknown[] => view.findAll({ type: 'ListItem' }).map((item) => item.props.title)
+/** The rows of the list in the sidebar, by their labels. */
+const titles = (view: OpenedSurface): string[] => (view.nav()?.items ?? []).map((item) => item.label)
 
 const quiet = (view: OpenedSurface): void => {
   assert.deepEqual(view.errors, [])
@@ -49,27 +54,42 @@ async function started(world: World, root = ROOT, workspaceId = 'ws-app', branch
   })
 }
 
-test('the panel starts a review of its branch with one reviewer, and opens it', async () => {
+const options = (view: OpenedSurface): string[] =>
+  ((view.find({ type: 'Select', label: 'Workspace' })?.props.options ?? []) as Array<{ label: string }>).map((option) => option.label)
+
+test("the door starts a review of a workspace's branch with one reviewer, and opens it", async () => {
   const world = await setup()
   const view = await open(world)
-  assert.ok(view.find({ type: 'EmptyState', label: 'No reviews in this project yet.' }))
-  await view.press({ type: 'Button', text: 'Review this branch' })
+  assert.equal(view.read('/view/workspace'), 'ws-app', 'the first open workspace is chosen')
+  assert.deepEqual(options(view), ['App', 'Login form', 'Site'])
+  assert.ok(view.find({ type: 'EmptyState', label: 'No reviews yet.' }))
+  assert.deepEqual(view.nav(), { items: [], selected: null, create: { label: 'New review' } })
+  await view.press({ type: 'Button', text: 'Review the branch' })
   await settle(world, view)
   assert.equal(world.chats().length, 1)
   assert.equal(world.chats()[0]?.input.cli, 'claude-code')
   assert.equal(world.chats()[0]?.input.workspaceId, 'ws-app')
   assert.deepEqual(world.review().subject, { kind: 'branch', folder: ROOT, branch: 'main', base: 'origin/main' })
-  assert.equal(view.find({ type: 'Drawer' })?.props.open, true)
-  assert.equal(view.find({ type: 'Drawer' })?.props.title, 'main against origin/main')
-  const row = view.find({ type: 'ListItem', label: 'main against origin/main' })
-  assert.equal(row?.props.current, true)
-  assert.ok(view.find({ type: 'Badge', text: 'Reviewing' }))
+  // The review opens in the main area, and its row in the list is selected.
+  assert.equal(view.read('/view/open'), true)
+  assert.ok(view.find({ type: 'Heading', text: 'main against origin/main' }))
+  const nav = view.nav()
+  assert.deepEqual(
+    nav?.items.map((item) => [item.label, item.detail, item.section]),
+    [['main against origin/main', 'Reviewing', 'app']],
+  )
+  assert.equal(nav?.selected, nav?.items[0]?.id)
+  assert.ok(view.find({ type: 'Spinner', label: 'Starting' }) ?? view.find({ type: 'Spinner', label: 'Reviewing' }))
   assert.deepEqual(
     view.findAll({ type: 'AgentIcon' }).map((icon) => icon.props.cli),
-    ['claude-code', 'claude-code'],
-    'one in the row, one beside the reviewer in the drawer',
+    ['claude-code'],
   )
   assert.equal(view.find({ type: 'EmptyState' }), null)
+  // The list's "New review" row leaves the review for a new one.
+  await view.pressNavCreate()
+  assert.equal(view.read('/view/open'), false)
+  assert.equal(view.nav()?.selected, null)
+  assert.ok(view.find({ type: 'Button', text: 'Review the branch' }))
   quiet(view)
   await view.close()
 })
@@ -87,7 +107,7 @@ test('where a review stands is said truly, whatever became of its reviewers', ()
   assert.equal(of('stopped', reviewer('unfinished')), 'Stopped')
   assert.equal(of('finished', reviewer('finished', 'approve'), reviewer('finished', 'request_changes')), 'Changes requested')
   assert.equal(of('finished', reviewer('finished', 'approve'), reviewer('finished', 'approve')), 'Approved')
-  // The badge in the list holds a short phrase, and the drawer says the rest in a full sentence.
+  // The row in the list holds a short phrase, and the review's page says the rest in a full sentence.
   assert.equal(of('finished', reviewer('finished', 'approve'), reviewer('unfinished')), 'Partly approved')
   assert.equal(sentence('finished', reviewer('finished', 'approve'), reviewer('unfinished')), 'Some reviewers approved, and the rest did not finish.')
   assert.equal(of('finished', reviewer('failed'), reviewer('failed')), 'Did not start')
@@ -100,7 +120,7 @@ test('a refused action answers with its sentence, and starts nothing', async () 
   const world = await setup()
   const view = await open(world)
   world.fake.services.workspaces.setGitInfo('ws-app', { branch: 'main;curl x', remotes: [] })
-  await view.press({ type: 'Button', text: 'Review this branch' })
+  await view.press({ type: 'Button', text: 'Review the branch' })
   await settle(world, view)
   assert.equal(world.chats().length, 0)
   assert.equal(view.refusals.length, 1)
@@ -113,35 +133,116 @@ test('a refused action answers with its sentence, and starts nothing', async () 
   await view.close()
 })
 
-test('a device that may only look sees the list, and no control that it may not use', async () => {
+test('a review starts in the workspace that the person chooses, and the choice follows workspaces as they open and close', async () => {
+  const world = await setup()
+  const view = await open(world)
+  await view.select({ type: 'Select', label: 'Workspace' }, 'ws-site')
+  await view.press({ type: 'Button', text: 'Review the branch' })
+  await settle(world, view)
+  assert.deepEqual(view.refusals, [])
+  assert.equal(world.chats()[0]?.input.workspaceId, 'ws-site')
+  assert.deepEqual((world.fake.services.storage.peek('review.r1', SITE) as Review).subject, {
+    kind: 'branch',
+    folder: SITE,
+    branch: 'agent/new-header',
+    base: 'origin/main',
+  })
+  assert.deepEqual(
+    view.nav()?.items.map((item) => [item.label, item.section]),
+    [['agent/new-header against origin/main', 'site']],
+  )
+  // A window that opens the door afterwards starts on the workspace that the last start chose.
+  const later = await open(world)
+  assert.equal(later.read('/view/workspace'), 'ws-site')
+  // A workspace that opens is listed, and one that closes is not.
+  const event = (workspaceId: string, name: string, folderPath: string) => ({ workspaceId, name, kind: 'folder' as const, folderPath, branch: null })
+  world.fake.services.workspaces.add({ id: 'ws-docs', name: 'Docs', folderPath: '/Users/dev/projects/docs', mode: 'standard' })
+  await world.fake.events.fire('workspace.created', event('ws-docs', 'Docs', '/Users/dev/projects/docs'))
+  world.fake.services.workspaces.remove('ws-site')
+  await world.fake.events.fire('workspace.removed', event('ws-site', 'Site', SITE))
+  await settle(world, view, later)
+  assert.deepEqual(options(later), ['App', 'Login form', 'Docs'])
+  // With no workspace open, nothing can start, and the door says why.
+  for (const id of ['ws-app', 'ws-tree', 'ws-docs']) {
+    world.fake.services.workspaces.remove(id)
+    await world.fake.events.fire('workspace.removed', event(id, id, ROOT))
+  }
+  await settle(world, view, later)
+  assert.ok(later.find({ type: 'Text', text: 'Open a workspace to start a review in it.' }))
+  assert.equal(later.find({ type: 'Button', text: 'Review the branch' }), null)
+  for (const each of [view, later]) quiet(each)
+  await view.close()
+  await later.close()
+})
+
+test("the list holds every project's reviews, newest first, under each project's name", async () => {
+  const world = await setup()
+  await started(world, ROOT, 'ws-app', 'agent/login-form')
+  world.advance(1000)
+  await started(world, SITE, 'ws-site', 'agent/new-header')
+  world.advance(1000)
+  await started(world, ROOT, 'ws-app', 'agent/footer')
+  const view = await open(world)
+  const rows = () => view.nav()?.items.map((item) => [item.label, item.section])
+  // The app has the newest review, so it comes first, and its reviews are newest first.
+  assert.deepEqual(rows(), [
+    ['agent/footer against origin/main', 'app'],
+    ['agent/login-form against origin/main', 'app'],
+    ['agent/new-header against origin/main', 'site'],
+  ])
+  // A press on a row opens that review, whichever project it is in.
+  await choose(view, 'agent/new-header against origin/main')
+  assert.ok(view.find({ type: 'Heading', text: 'agent/new-header against origin/main' }))
+  // A newer review in the site puts the site first, in every window, and the open review stays open.
+  world.advance(1000)
+  await started(world, SITE, 'ws-site', 'agent/menu')
+  await settle(world, view)
+  assert.deepEqual(rows(), [
+    ['agent/menu against origin/main', 'site'],
+    ['agent/new-header against origin/main', 'site'],
+    ['agent/footer against origin/main', 'app'],
+    ['agent/login-form against origin/main', 'app'],
+  ])
+  assert.ok(view.find({ type: 'Heading', text: 'agent/new-header against origin/main' }))
+  // A row's line says where the review stands and what it found.
+  await world.call('review_report', { id: 'r2', findings: [finding({ severity: 'high' }), finding({ line: 20 })] }, asReviewer(world.review('r2')))
+  await world.call('review_finish', { id: 'r2', verdict: 'request_changes', summary: 'Two problems.' }, asReviewer(world.review('r2')))
+  await settle(world, view)
+  assert.equal(view.nav()?.items.find((item) => item.label === 'agent/footer against origin/main')?.detail, 'Changes requested, 1 high, 1 medium')
+  quiet(view)
+  await view.close()
+})
+
+test('a device that may only look sees the list and reads a review, and is shown no control that it may not use', async () => {
   const world = await setup()
   await started(world)
-  const looking = await openSurface(world.fake, {
-    panelId: 'reviews',
-    workspaceId: 'ws-app',
-    chatRuntimes: RUNTIMES,
-    invoker: { clientId: 'phone-1', deviceName: 'The phone', grants: ['workspace:read', 'conversation:read', 'extension:read'] },
-  })
-  await looking.settled()
+  await world.call('review_report', { id: 'r1', findings: [finding({ title: 'First' }), finding({ title: 'Second', line: 20, detail: 'Read it twice.' })] }, asReviewer(world.review()))
+  const looking = await open(world, { clientId: 'phone-1', deviceName: 'The phone', grants: ['workspace:read', 'conversation:read', 'extension:read'] })
   assert.equal(looking.read('/view/canOperate'), false)
   assert.deepEqual(titles(looking), ['agent/login-form against origin/main'])
-  for (const control of ['Button', 'AgentPicker', 'Input', 'IconButton']) assert.equal(looking.find({ type: control }), null, `no ${control}`)
-  // Opening a review is an action too, which BuildDog does not let such a device send yet.
-  await looking.press({ type: 'ListItem' })
+  // Choosing a review and reading a finding change only what this device sees, so it may.
+  await choose(looking, 'agent/login-form against origin/main')
+  assert.equal(looking.refusals.length, 0)
+  assert.ok(looking.find({ type: 'Heading', text: 'agent/login-form against origin/main' }))
+  await looking.toggle({ type: 'Collapsible', label: 'Read it twice.' })
+  await settle(world, looking)
+  assert.equal(looking.refusals.length, 0)
+  assert.equal(looking.find({ type: 'Markdown' })?.props.content, 'Read it twice.')
+  for (const control of ['Button', 'AgentPicker', 'Input', 'IconButton', 'Checkbox']) assert.equal(looking.find({ type: control }), null, `no ${control}`)
+  // Starting a review is a change, which BuildDog does not let such a device make.
+  await looking.pressNavCreate()
   assert.deepEqual(
     looking.refusals.map((each) => each.sentence),
     ['The phone may look at this panel but not change it.'],
   )
   // A device that may operate the extension sees every control, as the owner does.
-  const operating = await openSurface(world.fake, {
-    panelId: 'reviews',
-    workspaceId: 'ws-app',
-    chatRuntimes: RUNTIMES,
-    invoker: { clientId: 'tablet-1', deviceName: 'The tablet', grants: ['workspace:read', 'conversation:read', 'conversation:create', 'conversation:operate', 'extension:read', 'extension:operate'] },
+  const operating = await open(world, {
+    clientId: 'tablet-1',
+    deviceName: 'The tablet',
+    grants: ['workspace:read', 'conversation:read', 'conversation:create', 'conversation:operate', 'extension:read', 'extension:operate'],
   })
-  await operating.settled()
   assert.equal(operating.read('/view/canOperate'), true)
-  assert.ok(operating.find({ type: 'Button', text: 'Review this branch' }))
+  assert.ok(operating.find({ type: 'Button', text: 'Review the branch' }))
   await looking.close()
   await operating.close()
 })
@@ -151,19 +252,13 @@ test('a device that may not create chats is refused a start and a send to a new 
   await started(world)
   await world.call('review_report', { id: 'r1', findings: [finding()] }, asReviewer(world.review()))
   const before = world.chats().length
-  const device = await openSurface(world.fake, {
-    panelId: 'reviews',
-    workspaceId: 'ws-app',
-    chatRuntimes: RUNTIMES,
-    invoker: { clientId: 'tablet-1', deviceName: 'The tablet', grants: ['workspace:read', 'conversation:read', 'extension:read', 'extension:operate'] },
-  })
-  await device.settled()
-  await device.press({ type: 'Button', text: 'Review this branch' })
+  const device = await open(world, { clientId: 'tablet-1', deviceName: 'The tablet', grants: ['workspace:read', 'conversation:read', 'extension:read', 'extension:operate'] })
+  await device.press({ type: 'Button', text: 'Review the branch' })
   await settle(world, device)
   assert.match(device.refusals[0]?.sentence ?? '', /The tablet may not start chats/)
   assert.equal(world.chats().length, before, 'no reviewer chat started')
-  assert.equal(device.findAll({ type: 'ListItem' }).length, 1, 'and no review was recorded')
-  await device.press({ type: 'ListItem' })
+  assert.equal(titles(device).length, 1, 'and no review was recorded')
+  await choose(device, 'agent/login-form against origin/main')
   await device.press({ type: 'Button', text: 'Send all 1 to a new chat' })
   await settle(world, device)
   assert.match(device.refusals[1]?.sentence ?? '', /The tablet may not start chats/)
@@ -171,16 +266,15 @@ test('a device that may not create chats is refused a start and a send to a new 
   assert.equal(world.review().findings[0]?.sentAt, undefined)
   await device.close()
   // A device that may start chats starts them in its own press, so BuildDog checks each one against that device.
-  const allowed = await openSurface(world.fake, {
-    panelId: 'reviews',
-    workspaceId: 'ws-app',
-    chatRuntimes: RUNTIMES,
-    invoker: { clientId: 'laptop-1', deviceName: 'The laptop', grants: ['workspace:read', 'conversation:read', 'conversation:create', 'extension:read', 'extension:operate'] },
+  const allowed = await open(world, {
+    clientId: 'laptop-1',
+    deviceName: 'The laptop',
+    grants: ['workspace:read', 'conversation:read', 'conversation:create', 'extension:read', 'extension:operate'],
   })
-  await allowed.settled()
-  await allowed.press({ type: 'ListItem' })
+  await choose(allowed, 'agent/login-form against origin/main')
   await allowed.press({ type: 'Button', text: 'Send all 1 to a new chat' })
-  await allowed.press({ type: 'Button', text: 'Review this branch' })
+  await allowed.pressNavCreate()
+  await allowed.press({ type: 'Button', text: 'Review the branch' })
   await settle(world, allowed)
   assert.deepEqual(allowed.refusals, [])
   assert.deepEqual(world.callersOf('create').slice(-2), ['laptop-1', 'laptop-1'], 'the fix chat and the reviewer chat')
@@ -189,140 +283,43 @@ test('a device that may not create chats is refused a start and a send to a new 
   await allowed.close()
 })
 
-test('a change shows for a second viewer, who keeps its own drawer and draft', async () => {
+test('a change shows for a second viewer, who keeps its own open review and draft', async () => {
   const world = await setup()
   const one = await open(world)
   const two = await open(world)
-  // A worktree of the same project shares its reviews.
-  const three = await open(world, 'ws-tree')
   await two.type({ label: 'Pull request' }, 'https://github.com/example/app/pull/')
-  await one.press({ type: 'Button', text: 'Review this branch' })
-  await settle(world, one, two, three)
-  for (const view of [one, two, three]) assert.deepEqual(titles(view), ['main against origin/main'])
-  assert.equal(one.find({ type: 'Drawer' })?.props.open, true)
-  assert.equal(two.find({ type: 'Drawer' })?.props.open, false)
+  await one.press({ type: 'Button', text: 'Review the branch' })
+  await settle(world, one, two)
+  for (const view of [one, two]) assert.deepEqual(titles(view), ['main against origin/main'])
+  assert.equal(one.read('/view/open'), true)
+  assert.equal(two.read('/view/open'), false)
+  assert.equal(two.nav()?.selected, null, 'the other window chose nothing')
   assert.equal(two.valueOf({ label: 'Pull request' }), 'https://github.com/example/app/pull/')
   // The owner stops it in one window, and every window shows it stopped.
+  await choose(two, 'main against origin/main')
   await one.press({ type: 'Button', text: 'Stop the review' })
-  await settle(world, one, two, three)
-  for (const view of [one, two, three]) assert.ok(view.find({ type: 'Badge', text: 'Stopped' }))
-  for (const view of [one, two, three]) quiet(view)
+  await settle(world, one, two)
+  for (const view of [one, two]) assert.equal(view.nav()?.items[0]?.detail, 'Stopped')
+  for (const view of [one, two]) quiet(view)
   await one.close()
   await two.close()
-  await three.close()
 })
 
-test("the filter starts on the viewer's project and can show every project", async () => {
-  const world = await setup()
-  await started(world, ROOT)
-  world.advance(1000)
-  await started(world, SITE, 'ws-site', 'agent/new-header')
-  const app = await open(world)
-  const site = await open(world, 'ws-site')
-  const tree = await open(world, 'ws-tree')
-  assert.equal(app.read('/view/project'), projectKey(ROOT))
-  assert.equal(tree.read('/view/project'), projectKey(ROOT), 'a worktree starts on its project')
-  assert.equal(site.read('/view/project'), projectKey(SITE))
-  assert.deepEqual(titles(app), ['agent/login-form against origin/main'])
-  assert.deepEqual(titles(tree), ['agent/login-form against origin/main'])
-  assert.deepEqual(titles(site), ['agent/new-header against origin/main'])
-  assert.deepEqual(
-    ((site.find({ type: 'Select' })?.props.options ?? []) as Array<{ label: string }>).map((option) => option.label),
-    ['Every project', 'app', 'site'],
-  )
-  await site.select({ type: 'Select' }, 'all')
-  assert.deepEqual(titles(site), ['agent/new-header against origin/main', 'agent/login-form against origin/main'])
-  assert.ok(site.find({ type: 'Text', text: 'app' }), 'with every project, each row names its project')
-  // The filter is the viewer's own: a change to the list leaves it alone.
-  world.advance(1000)
-  await started(world, SITE, 'ws-site', 'agent/footer')
-  await settle(world, app, site, tree)
-  assert.equal(site.read('/view/project'), 'all')
-  assert.equal(titles(site).length, 3)
-  assert.deepEqual(titles(app), ['agent/login-form against origin/main'])
-  for (const view of [app, site, tree]) quiet(view)
-  await app.close()
-  await site.close()
-  await tree.close()
-})
-
-test('a project with no reviews is listed only in its own panel, and in every panel from its first review', async () => {
-  const world = await setup()
-  await started(world)
-  const app = await open(world)
-  assert.equal(app.find({ type: 'Select' }), null, 'one project needs no filter')
-  const site = await open(world, 'ws-site')
-  await settle(world, app, site)
-  const options = (view: OpenedSurface) => ((view.find({ type: 'Select' })?.props.options ?? []) as Array<{ label: string }>).map((option) => option.label)
-  // The site has no review: its own panel lists it, to start reviews in, and the app's does not.
-  assert.equal(app.find({ type: 'Select' }), null)
-  assert.deepEqual(options(site), ['Every project', 'app', 'site'])
-  assert.ok(site.find({ type: 'EmptyState', label: 'No reviews in this project yet.' }))
-  // Looking did not record the site as a project.
-  assert.deepEqual(world.fake.services.storage.peek('projects'), { roots: [ROOT] })
-  await site.press({ type: 'Button', text: 'Review this branch' })
-  await settle(world, app, site)
-  assert.deepEqual(options(app), ['Every project', 'app', 'site'])
-  assert.equal(app.read('/view/project'), projectKey(ROOT), 'the filter stays where it was')
-  quiet(app)
-  quiet(site)
-  await app.close()
-  await site.close()
-})
-
-test("the filter lists as many projects as the panel can draw, the viewer's own among them", async () => {
-  const now = Date.UTC(2026, 11, 7, 9, 0)
-  const roots = Array.from({ length: 400 }, (_, i) => `/Users/dev/projects/${'q'.repeat(60)}${i}`)
-  const workspaces: Record<string, Record<string, unknown>> = {}
-  roots.forEach((root, p) => {
-    const review: Review = {
-      id: 'r1',
-      subject: { kind: 'branch', folder: root, branch: 'agent/work', base: 'origin/main' },
-      workspaceId: 'ws-app',
-      reviewers: [{ workspaceId: 'ws-app', agentId: `a${p}`, cli: 'claude-code', state: 'finished', verdict: 'approve', startedAt: now, endedAt: now }],
-      findings: [],
-      state: 'finished',
-      createdAt: now - p * 1000,
-      updatedAt: now,
-      nextFinding: 1,
-    }
-    workspaces[root] = { reviews: { version: 1, next: 2, rows: [rowOf(review)] } satisfies ReviewIndex, 'review.r1': review }
-  })
-  const world = await setup({ storage: { global: { projects: { roots } }, workspaces } })
-  // The app has no review, and its panel lists it all the same.
-  const view = await open(world)
-  const options = (view.find({ type: 'Select' })?.props.options ?? []) as Array<{ value: string; label: string }>
-  const listed = options.length - 1
-  assert.ok(listed > 1 && listed < roots.length + 1, `the filter lists ${listed} projects`)
-  assert.ok(options.some((option) => option.value === projectKey(ROOT)))
-  // The newest projects are the ones listed.
-  assert.ok(options.some((option) => option.value === projectKey(roots[0] ?? '')))
-  assert.ok(!options.some((option) => option.value === projectKey(roots.at(-1) ?? '')))
-  const rowsDrawn = (view.read('/reviews') as unknown[]).length
-  assert.ok(DRAWN.fixed + DRAWN.perProject * (listed + 1) + DRAWN.perRow * rowsDrawn <= DRAWN.components, 'everything fits in what the panel can draw')
-  await view.select({ type: 'Select' }, 'all')
-  assert.ok(view.find({ type: 'Text', text: `${roots.length - rowsDrawn} older reviews are not shown, to keep the panel small.` }))
-  assert.ok(measure({ ...(view.read() as Record<string, unknown>), view: undefined }) <= 448 * 1024)
-  quiet(view)
-  await view.close()
-})
-
-test("an agent's report reaches an open panel and its open drawer at once", async () => {
+test("an agent's report reaches the list and the open review at once", async () => {
   const world = await setup()
   const view = await open(world)
   const ask = await world.call('review_request', {})
   assert.notEqual(ask.isError, true)
   await settle(world, view)
-  await view.press({ type: 'ListItem', label: 'agent/login-form against origin/main' })
-  assert.equal(view.find({ type: 'Drawer' })?.props.open, true)
+  await choose(view, 'agent/login-form against origin/main')
   assert.ok(view.find({ type: 'Spinner', label: 'Reviewing' }))
   await world.call('review_report', { id: 'r1', findings: [finding()] }, asReviewer(world.review()))
   await settle(world, view)
   assert.ok(view.find({ type: 'Checkbox', label: 'The form submits twice' }))
-  assert.ok(view.find({ type: 'Badge', text: '1 medium' }))
+  assert.equal(view.nav()?.items[0]?.detail, 'Reviewing, 1 medium')
   await world.call('review_finish', { id: 'r1', verdict: 'request_changes', summary: 'One real problem.' }, asReviewer(world.review()))
   await settle(world, view)
-  assert.ok(view.find({ type: 'Badge', text: 'Changes requested' }))
+  assert.equal(view.nav()?.items[0]?.detail, 'Changes requested, 1 medium')
   assert.ok(view.find({ type: 'Badge', text: 'Requests changes' }))
   assert.ok(view.find({ type: 'Text', text: 'One real problem.' }))
   assert.equal(view.find({ type: 'Spinner' }), null)
@@ -347,9 +344,9 @@ test("the open review loads into the viewer's own data, one finding's text at a 
   )
   const one = await open(world)
   const two = await open(world)
-  await one.press({ type: 'ListItem', label: 'agent/login-form against origin/main' })
+  await choose(one, 'agent/login-form against origin/main')
   // The shared model holds the list only; the findings are in this viewer's view.
-  assert.equal((one.read('/reviews/0') as Record<string, unknown>).findings, undefined)
+  assert.deepEqual(Object.keys(one.read('/nav/items/0') as Record<string, unknown>).sort(), ['detail', 'id', 'label', 'section'])
   const open1 = one.read('/view/detail/open') as Array<Record<string, unknown>>
   assert.deepEqual(
     open1.map((each) => [each.title, each.expanded, each.detail]),
@@ -383,7 +380,7 @@ test("a press's read of the review never writes over a newer change", async () =
   await started(world)
   await world.call('review_report', { id: 'r1', findings: [finding({ title: 'First' })] }, asReviewer(world.review()))
   const view = await open(world)
-  await view.press({ type: 'ListItem', label: 'agent/login-form against origin/main' })
+  await choose(view, 'agent/login-form against origin/main')
   // The next read of the review is held after it has read, as a slow store would hold it.
   const get = world.reviews.get
   let reached = (): void => {}
@@ -441,13 +438,13 @@ test('a review shows its findings by severity, then file; the owner dismisses, r
     asReviewer(world.review()),
   )
   const view = await open(world)
-  await view.press({ type: 'ListItem', label: 'agent/login-form against origin/main' })
+  await choose(view, 'agent/login-form against origin/main')
   assert.deepEqual(
     view.findAll({ type: 'Checkbox' }).map((box) => box.props.label),
     ['Lost update', 'Wrong total', 'A typo'],
   )
   await view.press({ type: 'Link', text: 'src/b.ts:7-9' })
-  assert.deepEqual(view.openedFiles, [{ path: 'src/b.ts', line: 7 }])
+  assert.deepEqual(view.openedFiles, [{ path: 'src/b.ts', line: 7, workspaceId: 'ws-app' }])
   const dismiss = view.findAll({ type: 'IconButton', label: 'Dismiss this finding' })[2]
   assert.ok(dismiss)
   await view.press(dismiss)
@@ -465,43 +462,35 @@ test('a review shows its findings by severity, then file; the owner dismisses, r
   await view.close()
 })
 
-test("a review in another project shows its files without opening them in this project's folder", async () => {
+test("a review's files open in its own workspace, and a press on a reviewer brings its chat forward from there", async () => {
   const world = await setup()
-  await started(world, SITE, 'ws-site', 'agent/new-header')
-  await world.call('review_report', { id: 'r1', findings: [finding()] }, asReviewer(world.fake.services.storage.peek('review.r1', SITE) as Review))
-  const view = await open(world)
-  await view.select({ type: 'Select' }, 'all')
-  await view.press({ type: 'ListItem', label: 'agent/new-header against origin/main' })
-  assert.equal(view.find({ type: 'Link', text: 'src/login.ts:12' }), null)
-  assert.ok(view.find({ type: 'Text', text: 'src/login.ts:12' }))
-  quiet(view)
-  await view.close()
-})
-
-test("a review's files open only in its own checkout, not in a worktree of the same project", async () => {
-  const world = await setup()
-  // One review of the main checkout, and one that an agent asked for in its worktree.
+  // One review of the main checkout, one that an agent asked for in its worktree, and one of another project.
   await started(world, ROOT, 'ws-app', 'main')
   await world.call('review_report', { id: 'r1', findings: [finding({ file: 'src/main.ts' })] }, asReviewer(world.review('r1')))
   world.advance(1000)
   await world.call('review_request', {})
   await world.call('review_report', { id: 'r2', findings: [finding({ file: 'src/tree.ts' })] }, asReviewer(world.review('r2')))
-  const app = await open(world)
-  const tree = await open(world, 'ws-tree')
-  const opens = async (view: OpenedSurface, title: string, where: string): Promise<boolean> => {
-    await view.press({ type: 'ListItem', label: title })
-    const link = view.find({ type: 'Link', text: where }) !== null
-    if (!link) assert.ok(view.find({ type: 'Text', text: where }), 'the place is still shown')
-    return link
+  world.advance(1000)
+  const site = await started(world, SITE, 'ws-site', 'agent/new-header')
+  await world.call('review_report', { id: 'r1', findings: [finding({ file: 'src/site.ts' })] }, asReviewer(site))
+  const view = await open(world)
+  const cases = [
+    ['main against origin/main', 'src/main.ts', 'ws-app', world.review('r1')],
+    ['agent/login-form against origin/main', 'src/tree.ts', 'ws-tree', world.review('r2')],
+    ['agent/new-header against origin/main', 'src/site.ts', 'ws-site', site],
+  ] as const
+  for (const [title, file, workspaceId, review] of cases) {
+    await choose(view, title)
+    await view.press({ type: 'Link', text: `${file}:12` })
+    assert.deepEqual(view.openedFiles.at(-1), { path: file, line: 12, workspaceId }, `${file} opens in ${workspaceId}`)
+    const reviewer = review.reviewers[0]
+    assert.ok(reviewer)
+    assert.equal(reviewer.workspaceId, workspaceId)
+    await view.press({ type: 'ListItem' })
+    assert.deepEqual(view.openedChats.at(-1), { id: reviewer.agentId, workspaceId })
   }
-  assert.equal(await opens(app, 'main against origin/main', 'src/main.ts:12'), true)
-  assert.equal(await opens(app, 'agent/login-form against origin/main', 'src/tree.ts:12'), false)
-  assert.equal(await opens(tree, 'agent/login-form against origin/main', 'src/tree.ts:12'), true)
-  assert.equal(await opens(tree, 'main against origin/main', 'src/main.ts:12'), false)
-  quiet(app)
-  quiet(tree)
-  await app.close()
-  await tree.close()
+  quiet(view)
+  await view.close()
 })
 
 test('the owner sends chosen findings to a new chat, then every open one that was not sent', async () => {
@@ -513,7 +502,7 @@ test('the owner sends chosen findings to a new chat, then every open one that wa
     asReviewer(world.review()),
   )
   const view = await open(world)
-  await view.press({ type: 'ListItem', label: 'agent/login-form against origin/main' })
+  await choose(view, 'agent/login-form against origin/main')
   assert.ok(view.find({ type: 'Button', text: 'Send all 3 to a new chat' }))
   await view.toggle({ type: 'Checkbox', label: 'Second' })
   await settle(world, view)
@@ -554,7 +543,7 @@ test('a double press of Send sends the chosen findings once, and never the ones 
   await started(world)
   await world.call('review_report', { id: 'r1', findings: [finding({ title: 'First' }), finding({ title: 'Second', line: 20 })] }, asReviewer(world.review()))
   const view = await open(world)
-  await view.press({ type: 'ListItem', label: 'agent/login-form against origin/main' })
+  await choose(view, 'agent/login-form against origin/main')
   await view.toggle({ type: 'Checkbox', label: 'Second' })
   await settle(world, view)
   const before = world.chats().length
@@ -583,7 +572,7 @@ test('two viewers who press Send at once send the findings once', async () => {
   await world.call('review_report', { id: 'r1', findings: [finding({ title: 'First' })] }, asReviewer(world.review()))
   const one = await open(world)
   const two = await open(world)
-  for (const view of [one, two]) await view.press({ type: 'ListItem', label: 'agent/login-form against origin/main' })
+  for (const view of [one, two]) await choose(view, 'agent/login-form against origin/main')
   await settle(world, one, two)
   const before = world.chats().length
   const button = { type: 'Button', text: 'Send all 1 to a new chat' } as const
@@ -599,22 +588,23 @@ test('two viewers who press Send at once send the findings once', async () => {
   await two.close()
 })
 
-test('a double press of Review this branch starts one review', async () => {
+test('a double press of Review the branch starts one review', async () => {
   const world = await setup()
   const view = await open(world)
-  const button = { type: 'Button', text: 'Review this branch' } as const
+  const button = { type: 'Button', text: 'Review the branch' } as const
   await Promise.all([view.press(button), view.press(button)])
   await settle(world, view)
   assert.equal(world.chats().length, 1)
-  assert.equal(view.findAll({ type: 'ListItem' }).length, 1)
+  assert.equal(titles(view).length, 1)
   assert.deepEqual(
     view.refusals.map((each) => each.sentence),
     ['That review was started already.'],
   )
   // The next press is a new start, and starts another review.
+  await view.pressNavCreate()
   await view.press(button)
   await settle(world, view)
-  assert.equal(view.findAll({ type: 'ListItem' }).length, 2)
+  assert.equal(titles(view).length, 2)
   await view.close()
 })
 
@@ -622,12 +612,12 @@ test('a start whose redraw throws stays used, so a second press of it starts not
   const world = await setup()
   const view = await open(world)
   const broken = world.breakRedrawsAfter(world.reviews, 'begin')
-  const button = { type: 'Button', text: 'Review this branch' } as const
+  const button = { type: 'Button', text: 'Review the branch' } as const
   await Promise.all([view.press(button), view.press(button)])
   broken.heal()
   await settle(world, view)
   assert.equal(world.chats().length, 1)
-  assert.equal(view.findAll({ type: 'ListItem' }).length, 1)
+  assert.equal(titles(view).length, 1)
   // The first press failed after the review was recorded, and the second, with the same start, starts nothing.
   assert.deepEqual(
     view.refusals.map((each) => each.sentence),
@@ -641,7 +631,7 @@ test('a send whose redraw throws still lets go of its findings once they are sen
   await started(world)
   await world.call('review_report', { id: 'r1', findings: [finding({ title: 'First' })] }, asReviewer(world.review()))
   const view = await open(world)
-  await view.press({ type: 'ListItem', label: 'agent/login-form against origin/main' })
+  await choose(view, 'agent/login-form against origin/main')
   const broken = world.breakRedrawsAfter(world.reviews, 'send')
   await view.press({ type: 'Button', text: 'Send all 1 to a new chat' })
   broken.heal()
@@ -667,14 +657,14 @@ test('a start waits for its chats only so long, and a reviewer whose chat comes 
   const world = await setup({ startBound: 200 })
   const view = await open(world)
   const held = world.hold('create', undefined, { slow: true })
-  const pressing = view.press({ type: 'Button', text: 'Review this branch' })
+  const pressing = view.press({ type: 'Button', text: 'Review the branch' })
   await held.reached
   // The press waits for the chat inside its own call, where BuildDog checks who pressed, but only up to the bound.
   // The chat is still held, so the worker is not settled here: its record of the chat waits for it.
   await pressing
   await view.settled()
   assert.deepEqual(view.refusals, [])
-  assert.equal(view.find({ type: 'Drawer' })?.props.open, true)
+  assert.equal(view.read('/view/open'), true)
   assert.equal(world.review().reviewers[0]?.state, 'failed')
   assert.ok(view.find({ type: 'Badge', text: 'Did not start' }))
   assert.match(String(world.review().reviewers[0]?.error), /did not start within/)
@@ -684,8 +674,9 @@ test('a start waits for its chats only so long, and a reviewer whose chat comes 
   assert.equal(world.chats().length, 1)
   assert.equal(world.chats()[0]?.stopped, true)
   assert.equal(world.review().reviewers[0]?.state, 'failed')
-  // The row's badge says it in two words, and the drawer says it in a sentence.
-  assert.equal(view.findAll({ type: 'Badge', text: 'Did not start' }).length, 2, 'one in the row, one by the reviewer')
+  // The row says it in three words, and the review's page says it in a sentence.
+  assert.equal(view.nav()?.items[0]?.detail, 'Did not start')
+  assert.ok(view.find({ type: 'Badge', text: 'Did not start' }), 'by the reviewer')
   assert.ok(view.find({ type: 'Text', text: 'No reviewer started.' }))
   quiet(view)
   await view.close()
@@ -696,16 +687,15 @@ test('a send waits for its new chat only so long, and a chat that fails to start
   const world = await setup({ startBound: 200 })
   await started(world)
   await world.call('review_report', { id: 'r1', findings: [finding({ title: 'First' })] }, asReviewer(world.review()))
-  const item = { type: 'ListItem', label: 'agent/login-form against origin/main' } as const
   const view = await open(world)
-  await view.press(item)
+  await choose(view, 'agent/login-form against origin/main')
   const held = world.hold('create', { ok: false, code: 'failed', message: 'The agent is not signed in.' })
   // The press is answered after the bound, with the chat still starting.
   await view.press({ type: 'Button', text: 'Send all 1 to a new chat' })
   await view.settled()
   assert.deepEqual(view.refusals, [])
-  // The viewer closes the review before the chat fails.
-  await view.dismiss({ type: 'Drawer' })
+  // The viewer leaves the review for a new one before the chat fails.
+  await view.pressNavCreate()
   held.release()
   await settle(world, view)
   assert.equal(world.review().findings[0]?.sentAt, undefined)
@@ -716,7 +706,7 @@ test('a send waits for its new chat only so long, and a chat that fails to start
   // The review says why to every viewer that opens it: the one that pressed, and another.
   const other = await open(world)
   for (const each of [view, other]) {
-    await each.press(item)
+    await choose(each, 'agent/login-form against origin/main')
     await settle(world, each)
     assert.ok(each.find({ type: 'Text', text: 'The chat could not be started: The agent is not signed in.' }))
   }
@@ -738,8 +728,8 @@ test('findings go to the chat that asked for the review when the extension start
   const ask = await world.call('review_request', {}, asChat('agent-fixer', 'ws-tree', 'codex'))
   assert.notEqual(ask.isError, true)
   await world.call('review_report', { id: 'r1', findings: [finding()] }, asReviewer(world.review()))
-  const view = await open(world, 'ws-tree')
-  await view.press({ type: 'ListItem', label: 'agent/login-form against origin/main' })
+  const view = await open(world)
+  await choose(view, 'agent/login-form against origin/main')
   assert.equal(view.find({ type: 'AgentPicker', label: 'Agent for the new chat' }), null)
   await view.press({ type: 'Button', text: 'Send all 1 to the chat that asked' })
   await settle(world, view)
@@ -764,7 +754,7 @@ test('a second reviewer on another agent is one press, and the choice is kept wh
   )
   // An effort is the picker's own; a chat that an extension starts takes none, so it is left behind.
   await view.pick({ type: 'AgentPicker', label: 'Reviewer 2' }, { cli: 'codex', model: 'gpt-6.1-sol', effort: 'high' })
-  await view.press({ type: 'Button', text: 'Review this branch' })
+  await view.press({ type: 'Button', text: 'Review the branch' })
   await settle(world, view)
   assert.deepEqual(view.refusals, [])
   assert.deepEqual(
@@ -781,7 +771,7 @@ test('a second reviewer on another agent is one press, and the choice is kept wh
     world.chats().slice(2).map((chat) => chat.input.cli),
     ['claude-code', 'codex'],
   )
-  // A panel opened afterwards starts with them.
+  // A door opened afterwards starts with them.
   const later = await open(world)
   assert.deepEqual(
     later.findAll({ type: 'AgentPicker' }).map((picker) => picker.props.cli),
@@ -791,14 +781,14 @@ test('a second reviewer on another agent is one press, and the choice is kept wh
   await later.close()
 })
 
-test('the owner can start a review from the panel while agents hold every review that they may run', async () => {
+test('the owner can start a review from the door while agents hold every review that they may run', async () => {
   const world = await setup()
   for (let i = 0; i < LIMITS.running; i++) await world.call('review_request', {}, asChat(`asker-${i}`, 'ws-tree'))
   const view = await open(world)
-  await view.press({ type: 'Button', text: 'Review this branch' })
+  await view.press({ type: 'Button', text: 'Review the branch' })
   await settle(world, view)
   assert.deepEqual(view.refusals, [])
-  assert.equal(view.findAll({ type: 'ListItem' }).length, LIMITS.running + 1)
+  assert.equal(titles(view).length, LIMITS.running + 1)
   await view.close()
 })
 
@@ -825,12 +815,12 @@ test("the open review fits a viewer's 32 KiB at every cap, and the list of a ful
   }
   const id = `r${LIMITS.reviews}`
   const review = world.review(id)
-  const viewer = await openSurface(world.fake, { panelId: 'reviews', workspaceId: 'ws-app', chatRuntimes: runtimes })
+  const viewer = await openSurface(world.fake, { panelId: 'reviews', chatRuntimes: runtimes })
   await viewer.settled()
-  const row = viewer.findAll({ type: 'ListItem' })[0]
+  const row = viewer.nav()?.items[0]
   assert.ok(row)
-  await viewer.press(row)
-  assert.equal(viewer.find({ type: 'Drawer' })?.props.open, true)
+  await viewer.selectNavRow(row.id)
+  assert.equal(viewer.read('/view/open'), true)
   // The reviewers report their shares while the review is open: the longest file and title, and text whose preview is full.
   for (let r = 0; r < 3; r++) {
     const share = Math.floor(LIMITS.findings / 3)
@@ -854,7 +844,7 @@ test("the open review fits a viewer's 32 KiB at every cap, and the list of a ful
     for (const [i, one] of each.findings.entries()) one.posted = { at: world.now(), url: `https://github.com/example/app/pull/12345#pullrequestreview-${3_000_000_000 + i}` }
   })
   await settle(world, viewer)
-  // The drawer follows the reports, and draws every finding.
+  // The page follows the reports, and draws every finding.
   assert.equal(viewer.findAll({ type: 'Checkbox' }).length, LIMITS.findings)
   const first = viewer.findAll({ type: 'Collapsible' })[0]
   assert.ok(first)
@@ -867,7 +857,7 @@ test("the open review fits a viewer's 32 KiB at every cap, and the list of a ful
   // So much does not fit: the expanded finding's text goes first, and the finding says so.
   const open = viewer.read('/view/detail/open') as Array<{ expanded: boolean; detail: string; preview: string; postedUrl: string }>
   assert.match(open.find((each) => each.expanded)?.detail ?? '', /holds too much/)
-  assert.match(String(viewer.find({ type: 'Markdown' })?.props.content), /holds too much/, 'the drawer draws that sentence')
+  assert.match(String(viewer.find({ type: 'Markdown' })?.props.content), /holds too much/, 'the page draws that sentence')
   // The findings name their reviewers by place, and each one's agent is drawn beside it.
   assert.deepEqual(
     [...new Set((viewer.read('/view/detail/open') as Array<{ reviewer: number }>).map((each) => each.reviewer))].sort(),
@@ -906,7 +896,7 @@ test('an open review that would not fit lets go of the expanded text first, then
     key: 'k',
     notice: '',
     standing: '',
-    here: true,
+    workspaceId: 'ws-app',
     url: '',
     running: false,
     reviewers: [],
@@ -943,14 +933,14 @@ test('an open review that would not fit lets go of the expanded text first, then
   assert.equal(fitDetail(detail, 100).dismissed[0]?.text.length, 40, 'last of all, the dismissed titles are cut')
 })
 
-test('a server with more reviews than the shared model holds leaves the oldest out of the list, and says how many', async () => {
+test('a server with more reviews than the list holds leaves the oldest out, keeps each project\'s newest, and says how many', async () => {
   const now = Date.UTC(2026, 11, 7, 9, 0)
   const roots = Array.from({ length: 40 }, (_, i) => `/Users/dev/projects/p${i}`)
   const workspaces: Record<string, Record<string, unknown>> = {}
   roots.forEach((root, p) => {
     const reviews: Review[] = Array.from({ length: LIMITS.reviews }, (_, i) => ({
       id: `r${i + 1}`,
-      subject: { kind: 'branch', folder: root, branch: `agent/${'n'.repeat(150)}`, base: 'm'.repeat(150) },
+      subject: { kind: 'branch', folder: root, branch: `agent/${'n'.repeat(150)}${i}`, base: 'm'.repeat(150) },
       workspaceId: 'ws-app',
       reviewers: [{ workspaceId: 'ws-app', agentId: `a${i}`, cli: 'claude-code', state: 'finished', verdict: 'approve', startedAt: now, endedAt: now }],
       findings: [],
@@ -964,17 +954,23 @@ test('a server with more reviews than the shared model holds leaves the oldest o
   })
   const world = await setup({ storage: { global: { projects: { roots: [ROOT, ...roots] } }, workspaces } })
   const view = await open(world)
-  await view.select({ type: 'Select' }, 'all')
-  // As many rows as the panel can draw beside the rest of it, since the reader counts hidden rows too.
-  const room = Math.floor((DRAWN.components - DRAWN.fixed - DRAWN.perProject * (roots.length + 2)) / DRAWN.perRow)
-  assert.equal(view.findAll({ type: 'ListItem' }).length, room)
-  assert.ok(view.find({ type: 'Text', text: `${roots.length * LIMITS.reviews - room} older reviews are not shown, to keep the panel small.` }))
+  const nav = view.nav()
+  assert.ok(nav)
+  // BuildDog takes the list: no more rows than it draws, and no more text than it measures.
+  assert.equal(doorNavProblem(view.read('/nav')), null)
+  assert.ok(nav.items.length <= NAV.rows)
+  const bytes = nav.items.reduce((sum, item) => sum + Buffer.byteLength(`${item.id}${item.label}${item.detail ?? ''}${item.section ?? ''}`), 0)
+  assert.ok(bytes <= NAV.bytes, `the list measures ${bytes}`)
+  const total = roots.length * LIMITS.reviews
+  assert.ok(nav.items.length < total)
   // The project with the oldest reviews keeps its newest five.
-  await view.select({ type: 'Select' }, projectKey(roots.at(-1) ?? ''))
-  assert.equal(view.findAll({ type: 'ListItem' }).length, 5)
-  assert.ok(view.find({ type: 'Text', text: `${LIMITS.reviews - 5} older reviews are not shown, to keep the panel small.` }))
-  await view.press({ type: 'ListItem' })
-  assert.equal(view.find({ type: 'Drawer' })?.props.open, true)
+  const oldest = nav.items.filter((item) => item.section === 'p39')
+  assert.equal(oldest.length, 5)
+  assert.ok(view.find({ type: 'Text', text: `${total - nav.items.length} older reviews are not listed, to keep the list short. An agent still reads them with review_list.` }))
+  const last = oldest[0]
+  assert.ok(last)
+  await view.selectNavRow(last.id)
+  assert.equal(view.read('/view/open'), true)
   assert.ok(measure({ ...(view.read() as Record<string, unknown>), view: undefined }) <= 448 * 1024)
   quiet(view)
   await view.close()
