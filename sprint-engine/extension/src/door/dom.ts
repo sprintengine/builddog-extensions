@@ -30,6 +30,19 @@ export function maker(doc: Document): Make {
   }
 }
 
+/**
+ * Runs `submit` when Enter is pressed in `field`. The door's frame may not
+ * submit a form, so a form's submit event never fires there, and a field
+ * confirms itself instead.
+ */
+export function onEnter(field: HTMLInputElement, submit: () => void): void {
+  field.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.isComposing) return
+    event.preventDefault()
+    submit()
+  })
+}
+
 /** A select's options, with the one whose value is `value` chosen. */
 export function fillSelect(
   make: Make,

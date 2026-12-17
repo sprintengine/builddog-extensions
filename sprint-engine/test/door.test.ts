@@ -5,7 +5,7 @@
 // draws comes from the state that these tests read.
 
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 import { doorNavProblem, railIconProblem } from '@builddog/extension-sdk'
@@ -413,4 +413,12 @@ test('Sprint Engine is a door with a glyph on the rail and the sidebar, and no p
   const svg = readFileSync(new URL('../extension/assets/sprint-engine.svg', import.meta.url), 'utf8')
   assert.equal(railIconProblem(svg), null)
   assert.ok(Buffer.byteLength(svg) <= 32 * 1024)
+})
+
+test('the door makes no form, which its frame may not submit, so Enter confirms each field itself', () => {
+  const dir = new URL('../extension/src/door/', import.meta.url)
+  for (const file of readdirSync(dir).filter((name) => name.endsWith('.ts'))) {
+    const source = readFileSync(new URL(file, dir), 'utf8')
+    assert.doesNotMatch(source, /make\('form'|createElement\('form'\)|'submit'|type: 'submit'/u, file)
+  }
 })

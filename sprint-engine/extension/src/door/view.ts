@@ -12,7 +12,7 @@
 import { type DetailView, type DoorCard, type DoorLane, EVERY, type StartChoice } from '../contract'
 import { LANE_TITLES, LANES, type Lane, LIMITS } from '../model'
 import type { DoorApp, Drawer } from './app'
-import { fillSelect, maker } from './dom'
+import { fillSelect, maker, onEnter } from './dom'
 import { markdown } from './markdown'
 import { EMPTY_LANE, fromLocalInput, localInput, shortSince, sinceWords, words } from './words'
 
@@ -58,9 +58,8 @@ export function createView(root: HTMLElement, app: DoorApp, now: () => number = 
   const addField = make('input', { class: 'se-input sb-add', attrs: { type: 'text', placeholder: words.addTask, 'aria-label': words.addTask, maxlength: String(LIMITS.title) } })
   const addProject = make('select', { class: 'se-input sb-select', attrs: { 'aria-label': words.projectFor } })
   addProject.addEventListener('change', () => app.chooseAddProject(addProject.value))
-  const addForm = make('form', { class: 'sb-add-form' }, addField, addProject)
-  addForm.addEventListener('submit', (event) => {
-    event.preventDefault()
+  const addForm = make('div', { class: 'sb-add-form' }, addField, addProject)
+  onEnter(addField, () => {
     void pressing(addField, async () => {
       if (await app.addTask(addField.value)) addField.value = ''
     }).then(() => addField.focus())
@@ -305,9 +304,8 @@ export function createView(root: HTMLElement, app: DoorApp, now: () => number = 
     const links = make('ul', { class: 'sb-links' })
     const hiddenLinks = make('p', { class: 'se-muted' })
     const linkField = make('input', { class: 'se-input', attrs: { type: 'url', placeholder: words.addLink, 'aria-label': words.addLink, maxlength: String(LIMITS.url) } })
-    const linkForm = make('form', { class: 'sb-link-form' }, linkField)
-    linkForm.addEventListener('submit', (event) => {
-      event.preventDefault()
+    const linkForm = make('div', { class: 'sb-link-form' }, linkField)
+    onEnter(linkField, () => {
       void pressing(linkField, async () => {
         if (await app.link(open.id, linkField.value)) linkField.value = ''
       })
@@ -487,12 +485,11 @@ export function createView(root: HTMLElement, app: DoorApp, now: () => number = 
       return
     }
     const name = make('input', { class: 'se-input', attrs: { type: 'text', placeholder: words.featureName, 'aria-label': words.featureName, maxlength: String(LIMITS.featureName) } })
-    const add = make('button', { class: 'se-button se-button--primary', text: words.addFeature, attrs: { type: 'submit' } })
-    const form = make('form', { class: 'sb-dialog', attrs: { role: 'dialog', 'aria-modal': 'true' } }, make('h2', { text: words.newFeature }), name, make('div', { class: 'sb-row sb-end' }, cancel, add))
-    form.addEventListener('submit', (event) => {
-      event.preventDefault()
-      void pressing(add, () => app.addFeature(name.value))
-    })
+    const add = make('button', { class: 'se-button se-button--primary', text: words.addFeature, attrs: { type: 'button' } })
+    const form = make('div', { class: 'sb-dialog', attrs: { role: 'dialog', 'aria-modal': 'true' } }, make('h2', { text: words.newFeature }), name, make('div', { class: 'sb-row sb-end' }, cancel, add))
+    const addFeature = () => void pressing(add, () => app.addFeature(name.value))
+    add.addEventListener('click', addFeature)
+    onEnter(name, addFeature)
     scrim.replaceChildren(form)
     name.focus()
   }
