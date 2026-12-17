@@ -382,7 +382,7 @@ const taskPane = Stack({
               AgentIcon({ cli: bind('agent/cli'), model: bind('agent/model'), visible: bind('isAgent') }),
               Icon({ name: bind('icon'), label: bind('label'), visible: not(bind('isAgent')) }),
               Link({ text: bind('text'), href: bind('href'), visible: bind('isHref') }),
-              Link({ text: bind('text'), onPress: call('openChat', { id: bind('chat') }), visible: bind('isChat') }),
+              Link({ text: bind('text'), onPress: call('openChat', { id: bind('chat/agentId'), workspaceId: bind('chat/workspaceId') }), visible: bind('isChat') }),
               Text({ text: bind('text'), visible: bind('isText') }),
             ],
           }),

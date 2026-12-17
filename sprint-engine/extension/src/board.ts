@@ -467,7 +467,8 @@ export type DetailView = {
     isHref: boolean
     href?: string
     isChat: boolean
-    chat?: string
+    /** The chat that the link opens, by the ids that BuildDog gave it. */
+    chat?: { agentId: string; workspaceId: string }
     isText: boolean
     isAgent: boolean
     agent?: { cli: string; model?: string }
@@ -536,7 +537,7 @@ export function detailView(
         isHref: part.target.kind === 'href',
         ...(part.target.kind === 'href' ? { href: part.target.href } : {}),
         isChat: part.target.kind === 'chat',
-        ...(part.target.kind === 'chat' ? { chat: part.target.chat.agentId } : {}),
+        ...(part.target.kind === 'chat' ? { chat: { agentId: part.target.chat.agentId, workspaceId: part.target.chat.workspaceId } } : {}),
         isText: part.target.kind === 'none',
         isAgent: part.mark.kind === 'agent',
         ...(part.mark.kind === 'agent' ? { agent: { cli: part.mark.cli, ...(part.mark.model ? { model: part.mark.model } : {}) } } : {}),

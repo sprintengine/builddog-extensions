@@ -297,7 +297,7 @@ test('while every project is shown, a card names its project, and the drawer alw
   clean(viewer)
 })
 
-test('a task’s web links open in the browser after a press, and its chat comes forward by its id', async () => {
+test('a task’s web links open in the browser after a press, and its chat comes forward from its workspace', async () => {
   const { engine, owner, open, drawn } = await board()
   await engine.add(SITE, { title: 'A' }, owner)
   await engine.link('t1', { kind: 'pull_request', url: 'https://github.com/team/site/pull/7', title: 'Fix the header' }, owner)
@@ -308,8 +308,8 @@ test('a task’s web links open in the browser after a press, and its chat comes
   await viewer.press({ type: 'Link', text: '#7 Fix the header' })
   assert.deepEqual(viewer.openedUrls, ['https://github.com/team/site/pull/7'])
   await viewer.press({ type: 'Link', text: 'The chat that fixed it' })
-  // The chat is named by its agent's id, which BuildDog finds in whichever workspace holds it.
-  assert.deepEqual(viewer.openedChats, ['agent-9'])
+  // A door is in no workspace, so the chat is named by its agent's id and its workspace.
+  assert.deepEqual(viewer.openedChats, [{ id: 'agent-9', workspaceId: 'ws-site' }])
   clean(viewer)
 })
 
