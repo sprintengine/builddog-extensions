@@ -12,9 +12,18 @@ import type { SprintMethods } from '../contract'
 /** The sends that the door allows itself in any {@link WINDOW_MS}. The frame's limit is 120. */
 export const DOOR_SENDS_PER_WINDOW = 100
 const WINDOW_MS = 10_000
-/** How many times a read is tried again after a refusal that says to try again. */
+/** How many times a call is tried again after a refusal that says to try again. */
 const RETRIES = 3
-const RETRYABLE = new Set(['rate_limited', 'unavailable', 'timeout'])
+/** A read is tried again whenever it may help, because it changes nothing. */
+const READ_RETRYABLE = new Set(['rate_limited', 'unavailable', 'timeout'])
+/**
+ * A change is tried again only when the frame's limit refused it, which never
+ * reaches the worker. After a timeout or an unavailable answer the change may
+ * have landed, and BuildDog does not carry the command id through to the
+ * worker, so a second try could add a task twice or send a chat the same note
+ * twice.
+ */
+const OPERATE_RETRYABLE = new Set(['rate_limited'])
 
 export type DoorAnswer<T> = { ok: true; value: T } | { ok: false; code: string; message: string }
 
@@ -60,8 +69,8 @@ export function createDoorClient(studio: Pick<ExtensionMountContext, 'methods'>,
   }
 
   async function call<T>(kind: 'read' | 'operate', method: keyof SprintMethods, params: unknown): Promise<DoorAnswer<T>> {
-    // One command id for every try, so that the worker answers a retry of a
-    // change that did land with that change's answer rather than making it twice.
+    // One command id for every try. A change is tried again only after the
+    // frame's limit refused it, which the worker never saw.
     const commandId = kind === 'operate' ? randomId() : undefined
     for (let attempt = 0; ; attempt++) {
       await room()
@@ -70,7 +79,8 @@ export function createDoorClient(studio: Pick<ExtensionMountContext, 'methods'>,
           ? await methods.read(method as ReadMethod, params as never)
           : await methods.operate(method as OperateMethod, params as never, { commandId })
       if (answer.ok) return { ok: true, value: answer.result as T }
-      if (!RETRYABLE.has(answer.code) || attempt >= RETRIES) return { ok: false, code: answer.code, message: answer.message }
+      const retryable = kind === 'read' ? READ_RETRYABLE : OPERATE_RETRYABLE
+      if (!retryable.has(answer.code) || attempt >= RETRIES) return { ok: false, code: answer.code, message: answer.message }
       await sleep(1_000 * (attempt + 1))
     }
   }
