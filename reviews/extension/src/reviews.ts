@@ -44,7 +44,7 @@ type ReviewsDeps = {
   /** The branch that a folder's branches are compared with by default, such as `origin/main`, or null. */
   defaultBase(folder: string): Promise<string | null>
   now(): number
-  /** Tells the open panels that a project's reviews changed. */
+  /** Tells the open door that a project's reviews changed. */
   changed(root: string): void
   log(message: string): void
   /** How long a send to a busy chat waits to hear a refusal before it counts as delivered (ms). */
@@ -635,7 +635,7 @@ export function createReviews(deps: ReviewsDeps) {
     if (!settled) throw new OpError('unavailable', 'Reviews is still starting another review in this project. Ask again in a minute.')
   }
 
-  /** The reviewers that the owner chose in the panel, or the panel's default one. */
+  /** The reviewers that the owner chose in the door, or the door's default one. */
   const defaultReviewers = async (): Promise<AgentChoice[]> => {
     const stored = await deps.storage.get({ key: REVIEWERS_KEY })
     const value = stored.ok && stored.found ? stored.value : undefined

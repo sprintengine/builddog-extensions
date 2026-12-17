@@ -1,38 +1,43 @@
-// The board as the door shows it: the lanes and cards of one filter, the rows
-// of the door's sidebar, one task's detail and the archive. Nothing here
-// touches BuildDog, so the tests call it directly.
+// The board as its door holds it: the shared model that every viewer of the
+// door sees, with the rows of BuildDog's sidebar in it, the counts that each
+// viewer's lanes show, and one task's detail as a viewer's drawer shows it.
+// Nothing here touches BuildDog, so the tests call it directly.
 //
-// The board holds the tasks of every project on this machine, and the door
-// chooses what it shows: every project, one project, or one feature of a
-// project. That choice is the door's filter, a key such as `*`,
-// `p:<project>` or `f:<feature>`.
+// The board holds the tasks of every project on this machine, and each viewer
+// chooses what it shows by pressing a row of the sidebar: every project, one
+// project, or one feature of a project. That choice is the viewer's filter, a
+// key such as `*`, `p:<project>` or `f:<feature>`, and it is also the row's
+// id. A card names the filters that it is drawn for (`in`), and each viewer
+// draws the cards whose `in` holds its own filter.
 //
-// A frame's message is at most 64 KiB, so each answer is cut to fit one. A
-// lane draws the first 50 tasks of a filter in the owner's order, and Done
-// draws the 20 that entered it last. Each lane states its real count, so a
-// lane that is cut says how many it holds. A board whose cards are long draws
-// fewer of them, until it fits.
+// The shared model may hold 448 KiB, and a viewer's drawing 5,000 nodes. A
+// lane therefore draws the first 50 tasks of a filter in the owner's order,
+// and Done draws the 20 that entered it last. Each lane states its real count
+// for the viewer's filter, so a lane that is cut says how many it holds. The
+// model holds the cards of every filter that a viewer uses, and no others: a
+// card that two filters draw is held once.
 
 import { createHash } from 'node:crypto'
 
+import type { ExtensionDoorNav } from '@builddog/extension-sdk'
+
 import { ARCHIVED_SHOWN, cardTitle, DONE_SHOWN, footerOf, hiddenArchivedWords, LANE_SHOWN, type Progress, progressOf, supportingLine } from './cards'
-import {
-  type ArchivedRow,
-  type BoardSettingsView,
-  type DetailView,
-  type DoorBoard,
-  type DoorCard,
-  type DoorFilter,
-  EVERY,
-  type StartChoice,
-} from './contract'
 import { bodyToDraw, hiddenLinkWords, hiddenNoteWords, linksOf, notesOf, REVIEW_MAX } from './detail'
-import { type BoardSettings, type FeatureRow, LANES, type Lane, oneLine, type TaskRow, textMark } from './model'
+import {
+  type BoardSettings,
+  type FeatureRow,
+  LANES,
+  type Lane,
+  oneLine,
+  type TaskRow,
+  textMark,
+} from './model'
 import type { TaskDetail } from './owner'
 
-export { EVERY }
+/** The filter that shows every project. */
+export const EVERY = '*'
 
-/** A short key for a project, which the door carries instead of its folder. */
+/** A short key for a project, which the model and the views carry instead of its folder. */
 export function projectKey(project: string): string {
   return createHash('sha256').update(project).digest('hex').slice(0, 12)
 }
@@ -45,16 +50,69 @@ export function folderName(project: string): string {
   return project.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || project
 }
 
-/** What the board is built from: the board's rows, as the engine keeps them, and what the worker knows besides. */
+/** One card, as the shared model holds it. Every optional mark has a flag, so a hidden mark needs no value. */
+export type CardModel = {
+  id: string
+  /** False for the last card of a cut lane, which only says how many tasks it hides. */
+  task: boolean
+  title: string
+  line?: string
+  /** The filters that draw this card. */
+  in: string[]
+  hasAgent: boolean
+  agent?: { cli: string; model?: string }
+  working: boolean
+  hasPullRequest: boolean
+  pullRequest?: { icon: string; label: string }
+  hasText: boolean
+  text?: string
+  /** The project's name, which a card shows while every project is shown. */
+  project?: string
+  mockup: boolean
+  hasSince: boolean
+  since?: number
+  sinceFormat?: 'duration' | 'short'
+}
+
+/** A row of the sidebar: every project, a project, or a feature of one. */
+export type FilterRow = {
+  /** The filter that pressing the row chooses, which is the row's id. */
+  key: string
+  /** The project's key; empty for every project. */
+  project: string
+  name: string
+  /** The project's progress, such as "3 of 8 done". */
+  words: string
+}
+
+/** A project that a task or a feature can be added to, as a picker lists it. */
+export type ProjectOption = { value: string; label: string }
+
+export type BoardModel = {
+  /** The rows of BuildDog's sidebar while the door is open, which every viewer shares. */
+  nav: ExtensionDoorNav
+  /** Every project by name, for the picker that chooses where a task or a feature goes. */
+  projects: ProjectOption[]
+  lanes: Record<Lane, CardModel[]>
+  /** The board's agent and its pick-up switch are in each viewer's view, so that a refused change can be set back. */
+  settings: {
+    hasCli: boolean
+    pickUpLabel: string
+  }
+}
+
+/** What the model is built from: the board's rows, as the engine keeps them, and what the worker knows besides. */
 export type BoardState = {
   rows: TaskRow[]
   features: FeatureRow[]
-  /** Every project that the board knows: those with tasks or features, and those open in BuildDog. */
+  /** Every project that the board knows, with or without tasks. */
   projects: string[]
   settings: BoardSettings
   working: ReadonlySet<string>
   now: number
 }
+
+export const NO_BOARD_AGENT = 'Choose the board’s agent so that agents can pick up tasks.'
 
 const isLive = (row: TaskRow) => !row.archived
 
@@ -73,7 +131,7 @@ function laneRows(rows: readonly TaskRow[], lane: Lane): TaskRow[] {
   return own.sort((a, b) => a.order - b.order)
 }
 
-/** How many tasks each lane holds for a filter. */
+/** How many tasks each lane holds for a filter: the counts that a viewer's lanes show. */
 export function countsFor(rows: readonly TaskRow[], filter: string): Record<Lane, number> {
   const counts = { triage: 0, ready: 0, in_progress: 0, in_review: 0, done: 0 }
   for (const row of rows) if (isLive(row) && filterHolds(filter, row)) counts[row.lane] += 1
@@ -82,6 +140,10 @@ export function countsFor(rows: readonly TaskRow[], filter: string): Record<Lane
 
 function wordsOf(progress: Progress): string {
   return progress.total === 0 ? 'No tasks yet' : `${progress.done} of ${progress.total} done`
+}
+
+function filterRow(key: string, project: string, name: string, rows: readonly TaskRow[]): FilterRow {
+  return { key, project, name, words: wordsOf(progressOf(rows)) }
 }
 
 /** Each project's name on the board: its folder's name, and its parent's too when two folders share a name. */
@@ -98,27 +160,34 @@ export function projectNames(state: Pick<BoardState, 'rows' | 'projects'>): Map<
   )
 }
 
-/** The rows of the door's sidebar: every project, then each project by name, each followed by its features. */
-export function filterRows(state: Pick<BoardState, 'rows' | 'features' | 'projects'>): DoorFilter[] {
+/** The sidebar's first row, which shows every project's tasks together. */
+export const ALL_PROJECTS = 'All projects'
+/** The row at the top of the sidebar that makes a feature. */
+export const NEW_FEATURE = 'New feature'
+/** The most rows that BuildDog's sidebar takes. */
+const NAV_MAX_ROWS = 1000
+
+/** The rows of the sidebar: every project, then each project by name. A feature has no row of its own. */
+export function filterRows(state: Pick<BoardState, 'rows' | 'projects'>): FilterRow[] {
   const live = state.rows.filter(isLive)
   const projects = [...projectNames(state)]
     .map(([project, name]) => ({ project, name }))
     .sort((a, b) => a.name.localeCompare(b.name))
-    .flatMap(({ project, name }): DoorFilter[] => {
-      const own = live.filter((row) => row.project === project)
+    .map(({ project, name }) => {
       const key = projectKey(project)
-      const features = state.features
-        .filter((feature) => feature.project === project && !feature.archived)
-        .map((feature) => ({
-          key: featureFilter(feature.id),
-          project: key,
-          name: oneLine(feature.name, 60) || feature.id,
-          words: wordsOf(progressOf(own.filter((row) => row.featureId === feature.id))),
-          feature: true,
-        }))
-      return [{ key: `p:${key}`, project: key, name, words: wordsOf(progressOf(own)), feature: false }, ...features]
+      return filterRow(`p:${key}`, key, name, live.filter((row) => row.project === project))
     })
-  return [{ key: EVERY, project: '', name: 'All projects', words: wordsOf(progressOf(live)), feature: false }, ...projects]
+  return [filterRow(EVERY, '', ALL_PROJECTS, live), ...projects]
+}
+
+/**
+ * The sidebar's rows, which every viewer of the door shares: every project,
+ * then each project, with their progress. The row at the top makes a feature
+ * in the project that the viewer shows, or in one that it chooses.
+ */
+export function boardNav(rows: readonly FilterRow[]): ExtensionDoorNav {
+  const items = rows.map((row) => ({ id: row.key, label: row.name, detail: row.words }))
+  return { items: items.slice(0, NAV_MAX_ROWS), create: { label: NEW_FEATURE } }
 }
 
 /** The folder of a project by its key, or null when the board does not know it. */
@@ -134,41 +203,51 @@ export function projectOfFilter(filter: string, state: Pick<BoardState, 'rows' |
   return null
 }
 
-/** Whether a filter still shows something that the board knows. */
+/** Whether a filter still shows something that the board knows. A feature's filter, which an older board stored, is no longer a row. */
 export function filterKnown(filter: string, state: Pick<BoardState, 'rows' | 'features' | 'projects'>): boolean {
   if (filter === EVERY) return true
-  if (filter.startsWith('f:')) return state.features.some((feature) => feature.id === filter.slice(2) && !feature.archived)
   return filter.startsWith('p:') && projectOfFilter(filter, state) !== null
 }
 
-function cardOf(
-  row: TaskRow,
-  filter: string,
-  state: BoardState,
-  featureNames: ReadonlyMap<string, string>,
-  projectName: string | undefined,
-  locale: string,
-): DoorCard {
-  const card: DoorCard = { id: row.id, title: cardTitle(row), working: false, mockup: false }
+function cardOf(row: TaskRow, filters: string[], state: BoardState, featureNames: ReadonlyMap<string, string>, projectName: string | undefined, locale: string): CardModel {
+  const card: CardModel = {
+    id: row.id,
+    task: true,
+    title: cardTitle(row),
+    in: filters,
+    hasAgent: false,
+    working: false,
+    hasPullRequest: false,
+    hasText: false,
+    mockup: false,
+    hasSince: false,
+  }
   const line = supportingLine(row)
   if (line) card.line = line
-  if (filter === EVERY) card.project = projectName ?? folderName(row.project)
+  if (filters.includes(EVERY)) card.project = projectName ?? folderName(row.project)
   const parts = footerOf(row, {
     settings: state.settings,
     working: state.working,
     featureNames,
-    // A Triage card names its feature while the door shows more than one feature.
-    everyFeature: !filter.startsWith('f:'),
+    // A Triage card names its feature while the viewer sees more than one feature.
+    everyFeature: !filters.every((filter) => filter.startsWith('f:')),
     now: state.now,
     locale,
   })
   for (const part of parts) {
-    if (part.kind === 'agent') card.agent = { cli: part.cli, ...(part.model ? { model: part.model } : {}) }
-    else if (part.kind === 'working') card.working = true
-    else if (part.kind === 'pull-request') card.pullRequest = { merged: part.merged, label: part.label }
-    else if (part.kind === 'text' && card.text === undefined) card.text = part.text
-    else if (part.kind === 'mockup') card.mockup = true
+    if (part.kind === 'agent') {
+      card.hasAgent = true
+      card.agent = { cli: part.cli, ...(part.model ? { model: part.model } : {}) }
+    } else if (part.kind === 'working') card.working = true
+    else if (part.kind === 'pull-request') {
+      card.hasPullRequest = true
+      card.pullRequest = { icon: part.merged ? 'pull-request-merged' : 'pull-request', label: part.label }
+    } else if (part.kind === 'text' && !card.hasText) {
+      card.hasText = true
+      card.text = part.text
+    } else if (part.kind === 'mockup') card.mockup = true
     else if (part.kind === 'since') {
+      card.hasSince = true
       card.since = part.at
       card.sinceFormat = part.format
     }
@@ -176,75 +255,131 @@ function cardOf(
   return card
 }
 
+/** For each filter, the tasks that one of its viewers has just added or moved, or has open in its drawer. */
+export type Keep = ReadonlyMap<string, ReadonlySet<string>>
+
 /**
- * The first `cap` of a filter's tasks in a lane, with the tasks that the door
- * keeps among them in place of the last of the others. A task that the door
- * has just added to a full lane is drawn rather than cut, and the lane still
- * holds no more than its cap.
+ * The first `cap` of a filter's tasks in a lane, with the tasks that its
+ * viewers keep among them in place of the last of the others. A task that a
+ * viewer has just added to a full lane is drawn rather than cut, and the lane
+ * still holds no more than its cap.
  */
-function drawnWithin(rows: readonly TaskRow[], cap: number, kept: ReadonlySet<string>): TaskRow[] {
-  if (rows.length <= cap || kept.size === 0) return rows.slice(0, cap)
+function drawnWithin(rows: readonly TaskRow[], cap: number, kept: ReadonlySet<string> | undefined): TaskRow[] {
+  if (rows.length <= cap || !kept || kept.size === 0) return rows.slice(0, cap)
   const mine = rows.filter((row) => kept.has(row.id)).slice(0, cap)
   const chosen = new Set([...rows.filter((row) => !kept.has(row.id)).slice(0, cap - mine.length), ...mine])
   return rows.filter((row) => chosen.has(row)).slice(0, cap)
 }
 
-/** Whether the board picks up Ready tasks: only with a default CLI to start them on. */
-export const picksUp = (settings: BoardSettings): boolean => Boolean(settings.cli) && settings.pickUpReady
-
-/** The board's own CLI and model, and whether agents pick up Ready tasks. */
-export function settingsView(settings: BoardSettings): BoardSettingsView {
-  return {
-    ...(settings.cli ? { cli: settings.cli } : {}),
-    ...(settings.cli && settings.model ? { model: settings.model } : {}),
-    pickUp: picksUp(settings),
-    maxAgents: settings.maxAgents,
-  }
+/** The sentence for the tasks that a cut lane hides from one filter. */
+export function hiddenWords(hidden: number): string {
+  return `${hidden} more ${hidden === 1 ? 'task is' : 'tasks are'} not shown.`
 }
 
-/** How many cards each lane draws. Halved, the board fits even when its cards are all long. */
+/**
+ * The last card of a lane that is cut for a filter, which says how many tasks
+ * it hides. It stands in the lane's list because a Lane draws its cards from
+ * one template, and holds nothing beside it, so there is no foot to put it in.
+ * It cannot be moved, pressed to open or archived.
+ */
+function moreCard(id: string, hidden: number, filter: string): CardModel {
+  return { id, task: false, title: hiddenWords(hidden), in: [filter], hasAgent: false, working: false, hasPullRequest: false, hasText: false, mockup: false, hasSince: false }
+}
+
+/** How many cards each lane holds for one filter. Halved, the model fits a board whose cards are all long. */
 export type Caps = { lane: number; done: number }
 export const FULL_CAPS: Caps = { lane: LANE_SHOWN, done: DONE_SHOWN }
 
-/** The size of a value as JSON, in bytes. */
+/**
+ * The shared model: for each lane, the cards that any of `filters` draws,
+ * each naming the filters that draw it. It holds only the filters that its
+ * viewers use, so a room whose viewers all show one project keeps that
+ * project's cards at full length. A viewer that chooses another filter is
+ * sent the model again with that filter in it before its view changes.
+ */
+export function boardModel(state: BoardState, filters: Iterable<string>, caps: Caps = FULL_CAPS, locale = 'en', keep: Keep = new Map()): BoardModel {
+  const wanted = [...new Set(filters)]
+  const featureNames = new Map(state.features.map((feature) => [feature.id, feature.name]))
+  const names = wanted.includes(EVERY) ? projectNames(state) : new Map<string, string>()
+  const lanes = {} as Record<Lane, CardModel[]>
+  for (const lane of LANES) {
+    const rows = laneRows(state.rows, lane)
+    const cap = lane === 'done' ? caps.done : caps.lane
+    const drawnFor = new Map<string, string[]>()
+    const more: CardModel[] = []
+    for (const [i, filter] of wanted.entries()) {
+      const held = rows.filter((each) => filterHolds(filter, each))
+      for (const row of drawnWithin(held, cap, keep.get(filter))) drawnFor.set(row.id, [...(drawnFor.get(row.id) ?? []), filter])
+      const hidden = held.length - Math.min(held.length, cap)
+      if (hidden > 0) more.push(moreCard(`more:${lane}:${i}`, hidden, filter))
+    }
+    lanes[lane] = [
+      ...rows
+        .filter((row) => drawnFor.has(row.id))
+        .map((row) => cardOf(row, drawnFor.get(row.id) ?? [], state, featureNames, names.get(row.project), locale)),
+      ...more,
+    ]
+  }
+  const { cli, maxAgents } = state.settings
+  const rows = filterRows(state)
+  return {
+    nav: boardNav(rows),
+    projects: rows.filter((row) => row.key !== EVERY).map((row) => ({ value: row.project, label: row.name })),
+    lanes,
+    settings: {
+      hasCli: Boolean(cli),
+      pickUpLabel: `Agents pick up ready tasks, ${maxAgents} at a time`,
+    },
+  }
+}
+
+/** The board's own CLI and model, as its picker shows them. */
+export const boardAgent = (settings: BoardState['settings']): { cli?: string; model?: string } => ({
+  ...(settings.cli ? { cli: settings.cli } : {}),
+  ...(settings.cli && settings.model ? { model: settings.model } : {}),
+})
+
+/** Whether the board picks up Ready tasks: only with a default CLI to start them on. */
+export const picksUp = (settings: BoardState['settings']): boolean => Boolean(settings.cli) && settings.pickUpReady
+
+/** The size of a value as JSON, in bytes: a little more than the panel measures, so a model that fits here fits there. */
 export const sizeOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value))
 
-/** What one answer to the door may take, below a frame's message of 64 KiB. */
-export const ANSWER_BUDGET = 56 * 1024
+/** What the model may take, below the panel's 448 KiB, so that a change never meets the limit. */
+export const MODEL_BUDGET = 400 * 1024
 
-/** The board for one filter, with the lanes' cards for it. */
-export function boardFor(state: BoardState, filter: string, keep: ReadonlySet<string> = new Set(), caps: Caps = FULL_CAPS, locale = 'en'): DoorBoard {
-  const featureNames = new Map(state.features.map((feature) => [feature.id, feature.name]))
-  const names = projectNames(state)
-  return {
-    filter,
-    filters: filterRows(state),
-    lanes: LANES.map((lane) => {
-      const held = laneRows(state.rows, lane).filter((row) => filterHolds(filter, row))
-      const cards = drawnWithin(held, lane === 'done' ? caps.done : caps.lane, keep).map((row) =>
-        cardOf(row, filter, state, featureNames, names.get(row.project), locale),
-      )
-      return { id: lane, count: held.length, cards }
-    }),
-    settings: settingsView(state.settings),
-  }
-}
+/**
+ * The cards that one model may hold. A viewer draws at most 5,000 components,
+ * and counts the cards that its filter hides, so the cards of every filter in
+ * the model count. A card is ten components, and the rest of the panel, its
+ * drawer at its fullest included, needs fewer than 1,500.
+ */
+export const MODEL_CARDS = 300
 
-/** The board for one filter, its lanes cut until it fits in one answer. */
-export function fittedBoard(state: BoardState, filter: string, keep: ReadonlySet<string> = new Set(), budget = ANSWER_BUDGET): DoorBoard {
+const cardCount = (model: BoardModel): number => LANES.reduce((total, lane) => total + model.lanes[lane].length, 0)
+
+/**
+ * The shared model, within its budget of bytes and of cards: the cards of each
+ * lane are halved until it fits. Several filters with many tasks each, or long
+ * titles and notes on very many cards, are what can fill it.
+ */
+export function fittedModel(state: BoardState, filters: Iterable<string>, keep: Keep = new Map(), locale = 'en'): BoardModel {
+  const wanted = [...filters]
   let caps = FULL_CAPS
-  let board = boardFor(state, filter, keep, caps)
-  while (sizeOf(board) > budget && caps.lane > 1) {
+  let model = boardModel(state, wanted, caps, locale, keep)
+  while ((sizeOf(model) > MODEL_BUDGET || cardCount(model) > MODEL_CARDS) && caps.lane > 1) {
     caps = { lane: Math.max(1, Math.floor(caps.lane / 2)), done: Math.max(1, Math.floor(caps.done / 2)) }
-    board = boardFor(state, filter, keep, caps)
+    model = boardModel(state, wanted, caps, locale, keep)
   }
-  return board
+  return model
 }
 
-// --- The archive ----------------------------------------------------------------
+// --- The archive, in a viewer's view ----------------------------------------
 
-/** What the archive's list may take in one answer. */
-export const ARCHIVE_BUDGET = 40 * 1024
+export type ArchivedRow = { id: string; title: string; project: string }
+
+/** What the archive's list may take in a viewer's view. */
+export const ARCHIVE_BUDGET = 20 * 1024
 
 /** What the archive says when the filter shows no archived task. */
 function noneArchivedWords(filter: string): string {
@@ -253,13 +388,12 @@ function noneArchivedWords(filter: string): string {
   return 'No task is archived.'
 }
 
-/** The archived tasks that a filter shows, the most recently changed first, cut to fit an answer, and a sentence for the rest. */
+/** The archived tasks that a filter shows, the most recently changed first, cut to fit the view, and a sentence for the rest. */
 export function archivedView(state: Pick<BoardState, 'rows' | 'projects'>, filter: string): { rows: ArchivedRow[]; more: string } {
   const names = projectNames(state)
   const all = state.rows.filter((row) => row.archived && filterHolds(filter, row)).sort((a, b) => b.updatedAt - a.updatedAt)
   let shown = Math.min(all.length, ARCHIVED_SHOWN)
-  const rowsOf = (count: number) =>
-    all.slice(0, count).map((row) => ({ id: row.id, title: cardTitle(row), project: names.get(row.project) ?? folderName(row.project) }))
+  const rowsOf = (count: number) => all.slice(0, count).map((row) => ({ id: row.id, title: cardTitle(row), project: names.get(row.project) ?? folderName(row.project) }))
   let rows = rowsOf(shown)
   while (shown > 1 && sizeOf(rows) > ARCHIVE_BUDGET) {
     shown = Math.floor(shown / 2)
@@ -269,14 +403,16 @@ export function archivedView(state: Pick<BoardState, 'rows' | 'projects'>, filte
   return { rows, more: hidden > 0 ? hiddenArchivedWords(hidden) : all.length === 0 ? noneArchivedWords(filter) : '' }
 }
 
-// --- A task's detail ------------------------------------------------------------
+// --- A task's detail, in a viewer's view ----------------------------------------
 
-/** The characters of the body that the drawer shows. */
-export const VIEW_BODY_MAX = 20_000
-/** What a task's detail may take in one answer. */
-export const DETAIL_BUDGET = 48 * 1024
-/** What an edit's title and body may take, so that the edit goes back in one message: a longer body is edited by an agent, not on the board. */
-export const EDIT_BUDGET = 48 * 1024
+/** The characters of the body that a viewer's drawer holds. */
+export const VIEW_BODY_MAX = 12_000
+/** What a task's detail may take in a view of 32 KiB, beside the rest of the view. An edit's draft comes out of it. */
+export const DETAIL_BUDGET = 26 * 1024
+/** What an edit's draft may take: a body longer than this is edited by an agent, not on the board. */
+export const EDIT_BUDGET = 16 * 1024
+
+export type StartChoice = 'none' | 'now' | 'at' | 'reset'
 
 /** The three starts that a task can have, each said as a plain sentence. */
 export const START_WORDS: Record<Exclude<StartChoice, 'none'>, string> = {
@@ -295,13 +431,59 @@ export function noStartWords(lane: Lane, pickUpReady: boolean): string {
   return pickUpReady ? 'Start it when the board picks it up' : 'Wait until the board picks up tasks'
 }
 
-/** A task's detail as the drawer shows it, cut to fit one answer: the body first, then the oldest notes shown. */
+export type DetailView = {
+  id: string
+  title: string
+  /** The name of the task's project. */
+  project: string
+  /** The lane that the task is in, which the drawer's lane picker shows and changes. */
+  lane: Lane
+  /** How many entries the task's log has had, which a note's press carries. */
+  logSize: number
+  archived: boolean
+  live: boolean
+  inReview: boolean
+  hasReview: boolean
+  review: string
+  hasBody: boolean
+  body: string
+  bodyCut: boolean
+  links: Array<{
+    key: string
+    text: string
+    isHref: boolean
+    href?: string
+    isChat: boolean
+    /** The chat that the link opens, by the ids that BuildDog gave it. */
+    chat?: { agentId: string; workspaceId: string }
+    isText: boolean
+    isAgent: boolean
+    agent?: { cli: string; model?: string }
+    icon: string
+    label: string
+  }>
+  hasHiddenLinks: boolean
+  hiddenLinks: string
+  notes: Array<{ key: string; at: number; isAgent: boolean; cli?: string; who: string; text: string }>
+  hasHiddenNotes: boolean
+  hiddenNotes: string
+  showStart: boolean
+  hasOwnAgent: boolean
+  agent: { cli?: string; model?: string }
+  start: StartChoice
+  startOptions: Array<{ value: string; label: string; disabled?: boolean }>
+  startAt?: number
+  startMin: number
+}
+
+/** A task's detail as a viewer's drawer holds it, cut to fit the view: the body first, then the oldest notes shown. */
 export function detailView(
   detail: TaskDetail,
   state: Pick<BoardState, 'settings' | 'now' | 'rows' | 'projects'>,
   limitClis: readonly string[],
-  budget = DETAIL_BUDGET,
+  options: { withBody?: boolean; budget?: number } = {},
 ): DetailView {
+  const budget = options.budget ?? DETAIL_BUDGET
   const { task } = detail
   const { settings, now } = state
   const live = !task.archived
@@ -325,40 +507,48 @@ export function detailView(
     return {
       id: task.id,
       title: oneLine(task.title, 200) || task.id,
-      lane: task.lane,
       project,
+      lane: task.lane,
+      logSize: task.log.length + (task.logDropped ?? 0),
       archived: task.archived,
       live,
       inReview: live && task.lane === 'in_review',
       hasReview: live && task.lane === 'in_review' && Boolean(task.review),
       review: oneLine(task.review ?? '', REVIEW_MAX),
-      hasBody: text.trim().length > 0,
-      body: text,
-      bodyCut: cut,
+      hasBody: options.withBody !== false && text.trim().length > 0,
+      body: options.withBody === false ? '' : text,
+      bodyCut: options.withBody !== false && cut,
       links: shownLinks.map((part) => ({
         key: part.key,
         text: part.text,
+        isHref: part.target.kind === 'href',
         ...(part.target.kind === 'href' ? { href: part.target.href } : {}),
-        ...(part.target.kind === 'chat' ? { chat: part.target.chat } : {}),
+        isChat: part.target.kind === 'chat',
+        ...(part.target.kind === 'chat' ? { chat: { agentId: part.target.chat.agentId, workspaceId: part.target.chat.workspaceId } } : {}),
+        isText: part.target.kind === 'none',
+        isAgent: part.mark.kind === 'agent',
         ...(part.mark.kind === 'agent' ? { agent: { cli: part.mark.cli, ...(part.mark.model ? { model: part.mark.model } : {}) } } : {}),
         icon: part.mark.kind === 'icon' ? part.mark.name : 'chat',
         label: part.mark.kind === 'icon' ? part.mark.label : 'Chat',
       })),
+      hasHiddenLinks: hiddenLinkCount > 0,
       hiddenLinks: hiddenLinkCount > 0 ? hiddenLinkWords(hiddenLinkCount) : '',
       notes: shownNotes.map((note) => ({
         key: note.key,
         at: note.at,
-        ...(note.who.kind === 'agent' ? { agent: note.who.cli } : {}),
+        isAgent: note.who.kind === 'agent',
+        ...(note.who.kind === 'agent' ? { cli: note.who.cli } : {}),
         who: note.who.kind === 'words' ? note.who.text : 'An agent',
         text: note.text,
       })),
+      hasHiddenNotes: hiddenNotes > 0,
       hiddenNotes: hiddenNotes > 0 ? hiddenNoteWords(hiddenNotes) : '',
       showStart: live && (task.lane === 'triage' || task.lane === 'ready'),
       hasOwnAgent: own !== null,
       agent: shownAgent ?? {},
       start,
       startOptions: [
-        { value: 'none' as const, label: noStartWords(task.lane, settings.pickUpReady) },
+        { value: 'none', label: noStartWords(task.lane, settings.pickUpReady) },
         ...(['now', 'at', 'reset'] as const).map((choice) => ({
           value: choice,
           label: START_WORDS[choice],
@@ -373,7 +563,7 @@ export function detailView(
   // its last links, until it fits. The last step holds only what is short.
   let view = make(VIEW_BODY_MAX, 30, 10)
   for (const [bodyMax, notesMax, linksMax] of [
-    [10_000, 30, 10],
+    [6_000, 30, 10],
     [6_000, 15, 10],
     [2_000, 10, 10],
     [1_000, 5, 5],
@@ -386,9 +576,9 @@ export function detailView(
   return view
 }
 
-/** What an edit starts from: the title and body, and what they were, to tell later whether they changed. */
-export function editOf(detail: TaskDetail): { title: string; body: string; titleWas: string; bodyMark: string } | null {
+/** What an edit starts from: the title and body to show, and what they were, to tell later whether they changed. */
+export function editOf(detail: TaskDetail): { draft: { title: string; body: string }; titleWas: string; bodyMark: string } | null {
   const { task } = detail
   if (sizeOf({ title: task.title, body: task.body }) > EDIT_BUDGET) return null
-  return { title: task.title, body: task.body, titleWas: task.title, bodyMark: textMark(task.body) }
+  return { draft: { title: task.title, body: task.body }, titleWas: task.title, bodyMark: textMark(task.body) }
 }

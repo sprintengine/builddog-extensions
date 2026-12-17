@@ -1,7 +1,7 @@
-// The states that `builddog-extension check` opens the Reviews panel in, each
+// The states that `builddog-extension check` opens the Reviews door in, each
 // on a worker activated afresh, in the testing kit's headless viewer: an
-// empty server, a project with a review in each state, two projects, a
-// panel open in no project, and a device that may only look.
+// empty server, a project with a review in each state, two projects, no
+// workspace open to start a review in, and a device that may only look.
 
 import { defineSurfaceCheck } from '@builddog/extension-sdk/testing'
 
@@ -122,13 +122,14 @@ export default defineSurfaceCheck({
   },
   'two projects': {
     workspaces,
-    workspaceId: 'ws-site',
     storage: {
       global: { projects: { roots: [APP, SITE] } },
       workspaces: { [APP]: stored(sampleReviews()), [SITE]: stored([siteReview()]) },
     },
   },
-  'no project': { workspaceId: null },
+  'no workspace': {
+    storage: { global: { projects: { roots: [APP] } }, workspaces: { [APP]: stored(sampleReviews()) } },
+  },
   'looking only': {
     workspaces,
     invoker: { clientId: 'phone-1', deviceName: 'A phone', grants: ['workspace:read', 'conversation:read', 'extension:read'] },

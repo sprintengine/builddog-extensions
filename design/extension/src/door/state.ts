@@ -1,4 +1,4 @@
-// The door's pure rules: which projects the rail lists, what each row says,
+// The door's pure rules: which projects the sidebar lists, what each row says,
 // which tabs a system has, how a page of specimens is cut, and how a preview's
 // markup is prepared. Nothing here touches the DOM or calls the worker, so the
 // tests can drive all of it with plain values.
@@ -17,9 +17,9 @@ import { words } from './words'
 
 export type Mode = 'light' | 'dark'
 
-// ── The rail ────────────────────────────────────────────────────────────────
+// ── The list ────────────────────────────────────────────────────────────────
 
-/** One design system in the rail, standing for the project that holds it. */
+/** One design system in the sidebar's list, standing for the project that holds it. */
 export interface RailEntry {
   /** The system's folder, which is the row's identity. */
   id: string
@@ -99,20 +99,7 @@ export function failureHint(reason: BundleReadFailure): string | null {
   return null
 }
 
-/**
- * Whether a row survives the rail's search. It matches the system's name and
- * summary, the project's name and the folder, so that a broken row, which has
- * no name of its own, can still be found by where it lives.
- */
-export function railMatches(entry: RailEntry, query: string): boolean {
-  const needle = query.trim().toLowerCase()
-  if (!needle) return true
-  const identity = entry.system.identity
-  const haystack = [entry.system.path, entry.project.name, identity?.name ?? '', identity?.summary ?? '']
-  return haystack.some((value) => value.toLowerCase().includes(needle))
-}
-
-/** The rail's selection kept valid: the same row while it is listed, else the first row. */
+/** The list's selection kept valid: the same row while it is listed, else the first row. */
 export function keepSelection(entries: readonly RailEntry[], selected: string | null): string | null {
   if (selected && entries.some((entry) => entry.id === selected)) return selected
   return entries[0]?.id ?? null
@@ -146,7 +133,7 @@ export interface StartChoice {
 
 /**
  * The starting points for a project: the example, every readable system that
- * the rail lists apart from the project's own, and an empty system last.
+ * the sidebar lists apart from the project's own, and an empty system last.
  */
 export function startChoices(entries: readonly RailEntry[], target: ProjectRow | null): StartChoice[] {
   const choices: StartChoice[] = [{ key: 'example', from: { kind: 'example' }, name: words.theExample }]

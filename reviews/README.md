@@ -3,15 +3,16 @@
 Reviews is a BuildDog extension for reviewing a change with agents. You, or
 an agent, ask for a review of a change. One or more reviewing agents read the
 change in chats of their own and report what they find through tools that
-the extension gives them. The panel lists the findings, and you decide what
+the extension gives them. Reviews lists the findings, and you decide what
 happens to each one: dismiss it, send it to an agent to fix, or post it to the
 pull request.
 
-The panel is a surface that the extension's worker owns. The worker holds its
-layout and its data, and every BuildDog client that reaches the server draws
-it with BuildDog's own controls: the desktop window, a window paired to
-another machine, and a browser tab. No code of the extension runs in any of
-them.
+Reviews is a door: a page that fills the window, opened from its glyph on the
+app rail, a page with a magnifying glass over it. The door is a surface that
+the extension's worker owns. The worker holds its layout and its data, and
+every BuildDog client that reaches the server draws it with BuildDog's own
+controls: the desktop window, a window paired to another machine, a browser
+tab, and the phone. No code of the extension runs in any of them.
 
 It is deliberately small. The extension never fetches or stores the diff. It
 records what to compare, and each reviewer reads the diff itself with git or
@@ -32,20 +33,24 @@ records what to compare, and each reviewer reads the diff itself with git or
 
 ## Starting a review
 
-In the panel, choose the reviewers' agents with BuildDog's own agent picker,
-then press **Review this branch**, or paste a pull request's address and press
-**Review the pull request**. A review has one reviewer by default. Two
+Press **New review** at the top of the list, or open the door with no review
+chosen. Choose the reviewers' agents with BuildDog's own agent picker, and
+the workspace to review in, which lists every open workspace that has a
+folder. Then press **Review the branch** to review that workspace's branch, or
+paste a pull request's address and press **Review the pull request**, whose
+reviewers run in that workspace. The door starts on the workspace that the
+last start chose. A review has one reviewer by default. Two
 different agents reviewing in parallel often find more, so adding a second
 reviewer is one press on the add button, which picks the other runtime; a
 review can have up to three.
 
 An agent asks with the `review_request` tool. Its reviewers are the ones that
-you last chose in the panel, or the panel's default reviewer on Claude Code
+you last chose in the door, or the door's default reviewer on Claude Code
 until you choose, unless the agent names a runtime and a model.
 
 Each reviewer is a new chat that the extension starts with BuildDog's
 conversation service, so the chat that asked for a review can never be its
-own reviewer. A press in the panel creates the chats itself, so BuildDog
+own reviewer. A press in the door creates the chats itself, so BuildDog
 checks each one against whoever pressed. The press waits up to 20 seconds
 for them. A reviewer whose chat has not started by then is marked
 **failed**, and if its chat starts later it is stopped. A reviewer may not ask for reviews of its own, so reviews cannot
@@ -58,33 +63,30 @@ report each finding with `review_report` as it goes, and to end with
 `review_finish`. It says that an honest empty report is a good result. The
 prompt asks for a review only; the chat runs on your own permission settings.
 
-## The panel
+## The door
 
-There is one list for the whole server: the reviews of every project that
-has reviews. When there is more than one project, a choice above the list
-filters it by project. It starts on the project of the workspace that the
-panel is open in, a git worktree counting as its project, and it can show
-every project. Each window keeps its own filter, and a window that shows
-every project names each review's project. A panel also lists its own
-project before that project has a review, so that you can start one there.
-When a server has more projects than the panel can draw, it lists the ones
-with the newest reviews.
+While the door is open, BuildDog's sidebar lists every review on the server,
+where the chats are usually listed. The reviews are grouped by project, under
+each project's name, and newest first: the project with the newest review
+comes first. Each row names what was reviewed, and under it where the review
+stands and its open findings by severity, such as "Changes requested, 1 high".
+A row's project is the project of the workspace that the review ran in, a git
+worktree counting as its project.
 
-Every window sees the same list at once. A review that you start in one
-window, or that an agent asks for, and each finding that a reviewer reports,
-show in every open panel and in every open review as they happen. Each
-window keeps its own open review, its own choice of findings and what you
-are typing.
+Pressing a row opens that review in the main area. Every window sees the same
+list at once. A review that you start in one window, or that an agent asks
+for, and each finding that a reviewer reports, show in every open window and
+in every open review as they happen. Each window keeps its own open review,
+its own choice of findings and what you are typing. On the phone the list
+comes first, and pressing a row opens the review.
 
-A paired device that may only look at extensions sees the list of reviews
-and nothing that changes them. For now it sees only the list. Opening a
-review is an action that the worker answers, and BuildDog refuses every
-action from such a device, even one that changes nothing but its own view.
-A device that may use extensions but may not start chats can open reviews
-and dismiss findings. It is refused a start, and a send to a new chat. Only
-the person at the machine can post to a pull request, because BuildDog's
-GitHub service allows only that. To see the panel at all, a device has to be
-allowed to read workspaces.
+A paired device that may only look at extensions sees the list, opens
+reviews and reads their findings, because that changes only what it shows.
+It sees no control that changes anything. A device that may use extensions
+but may not start chats can dismiss findings. It is refused a start, and a
+send to a new chat. Only the person at the machine can post to a pull
+request, because BuildDog's GitHub service allows only that. To see the door
+at all, a device has to be allowed to read workspaces.
 
 ## The tools
 
@@ -105,19 +107,17 @@ input or state, and the wrong result) and an optional `suggestion`.
 
 ## What happens to findings
 
-Pressing a review opens it in a drawer. Its reviewers are shown with their
-verdicts and their one-line summaries. Its findings are ordered by severity
-and then by file, each with its title, severity, file and line. The drawer
+A review's page names what it compares, and its reviewers with their
+verdicts and their one-line summaries. Pressing a reviewer brings its chat
+forward. Its findings are ordered by severity
+and then by file, each with its title, severity, file and line. The page
 shows the full text of one finding at a time: expanding a finding shows what
 its reviewer wrote, and the first open finding is expanded when the review
 opens. Pressing a finding's file and line opens that file at that line, in the
-workspace that the panel is open in. A panel opens files only for a review
-of that same checkout: one that ran in the panel's workspace, or in another
-workspace on the same folder. A git worktree belongs to the same project as
-its main checkout, but it is another checkout, often on another branch. So
-a review of the main checkout shows its files in a worktree's panel without
-opening them, and the other way round, as does a review of another project.
-Ticking findings chooses them for the actions below. With none ticked, an
+review's own workspace, which is the checkout that the reviewer read. A git
+worktree belongs to the same project as its main checkout, but it is another
+checkout, often on another branch, so a review of a worktree opens its files
+in that worktree. Ticking findings chooses them for the actions below. With none ticked, an
 action takes every open finding that it has not taken yet. A press acts on
 the findings that it showed when you pressed it, so pressing twice does not
 act on other findings. If a send or a post fails after its press has been
@@ -161,7 +161,7 @@ when the reviewer works for a long time between reports.
 
 BuildDog refuses a call into it that is made for a call that has already
 answered. Some work goes on after the call that set it going has answered,
-such as updating the panel after an agent reports, or hearing a reviewer's
+such as updating the door after an agent reports, or hearing a reviewer's
 chat end. That work runs as the worker's own work, which a background worker
 may do at any time. The tests check this, because the test harness refuses
 such calls the way BuildDog does.
@@ -171,7 +171,7 @@ such calls the way BuildDog does.
 | What | Most |
 | --- | --- |
 | Reviews kept per project | 50 (the oldest one that is not running goes first) |
-| Reviews that agents asked for, running at once per project (your own starts in the panel are not counted or capped) | 5 |
+| Reviews that agents asked for, running at once per project (your own starts in the door are not counted or capped) | 5 |
 | Reviews running at once per chat that asks | 1 |
 | Reviewers per review | 3 |
 | Findings per review | 30, shared equally among its reviewers |
@@ -180,9 +180,9 @@ such calls the way BuildDog does.
 | A finding's file, title, detail, failure, suggestion | 200, 150, 4,000, 1,000, 2,000 characters |
 | A reviewer's summary | 300 characters |
 
-BuildDog's limits on a surface panel set these caps. The list of every
-project's reviews is in the panel's shared model, which holds at most
-448 KiB. The open review is in each window's own data, which holds at most
+BuildDog's limits on a surface set these caps. The list of every project's
+reviews is in the door's shared model, which holds at most 448 KiB. The open
+review is in each window's own data, which holds at most
 32 KiB, so it holds every finding's file and title and the text of one
 finding at a time. When even that would not fit, the open review lets go of
 the expanded finding's text first, then of the one-line previews, and then
@@ -190,11 +190,11 @@ of the links to where findings were posted, and says so where the text
 was. A test fills a review to every cap while it is open, and measures
 both.
 
-The panel draws at most 5,000 components, and it counts the rows that the
-filter hides. So the list holds as many reviews as it can draw beside the
-rest of the panel, about 300: each project's five newest, then the newest of
-the rest, and every review that is running. Below the list, a line says how
-many older reviews it leaves out. An agent still reads every review with
+BuildDog draws at most 1,000 rows in a door's list, and at most 256 KiB of
+their text. So the list holds as many reviews as fit in 200 KiB of text, up
+to 1,000: every review that is running, each project's five newest, and then
+the newest of the rest. With no review open, the door says how many older
+reviews the list leaves out. An agent still reads every review with
 `review_list`.
 
 Text that agents write loses control characters, lone halves of surrogate
@@ -215,7 +215,7 @@ reviewers who report at once both land.
 | --- | --- |
 | `tools:contribute` | The five tools. |
 | `storage:own` | The reviews, and the reviewers that you chose. |
-| `workspace:read` | A workspace's folder and branch. |
+| `workspace:read` | A workspace's folder and branch, the open workspaces that a review can start in, and hearing them open and close. |
 | `conversation:own` | Starting reviewers, hearing them end, stopping them, and sending findings. |
 | `github:api` | Posting findings to a pull request, on your press. |
 
@@ -235,15 +235,16 @@ npm run dev          # load extension/ into the running BuildDog and reload it o
 ```
 
 The SDK is vendored in `vendor/` and its guide is in
-`node_modules/@builddog/extension-sdk/guide/` after `npm install`. Surface
-panels are on BuildDog's `feat/extension-surfaces` branch, so the tarball is
-packed from there: in a checkout of that branch, run `npm ci` at the root and
+`node_modules/@builddog/extension-sdk/guide/` after `npm install`. To vendor a
+newer one, run `npm ci` at the root of a BuildDog checkout and
 `npm pack --pack-destination <folder>` in `packages/extension-sdk`, which
 builds the SDK first. Copy the tarball over the one in `vendor/`, then run
-`npm install -D file:vendor/builddog-extension-sdk-4.0.0-beta.1.tgz` here, so
-that the lock file takes the new tarball's integrity.
+`npm install -D "@builddog/extension-sdk@file:vendor/builddog-extension-sdk-0.13.0.tgz"`
+here, so that the lock file takes the new tarball's integrity. npm caches a
+tarball by its name, so check that `node_modules/@builddog/extension-sdk`
+holds the new SDK.
 
-`npm run check` opens the panel in the SDK's headless viewer once for each
+`npm run check` opens the door in the SDK's headless viewer once for each
 state in `extension/src/reviews.check.ts`.
 
 ## Licence

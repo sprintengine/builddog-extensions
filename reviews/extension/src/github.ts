@@ -1,6 +1,6 @@
 // Posting chosen findings to the pull request as one review, through
 // BuildDog's GitHub service, as the owner. Only the owner's press in the
-// panel posts: no tool does, and BuildDog lets only the person set off a call
+// door posts: no tool does, and BuildDog lets only the person set off a call
 // that needs `github:api`.
 //
 // A finding becomes a line comment when its lines are in one hunk of the pull

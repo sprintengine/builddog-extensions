@@ -26,8 +26,8 @@ export const ROOT = '/Users/dev/projects/app'
  * BuildDog ends a call when it answers, and refuses what work set going by
  * that call asks of it afterwards. The fake host does not, so the harness
  * does: the worker starts as its own work, which never ends; each tool call,
- * each call of a door's method, and each delivery to a listener that a call
- * handed over is a call of its own; and a service that is called for a
+ * each viewer's subscribe and action, and each delivery to a listener that a
+ * call handed over is a call of its own; and a service that is called for a
  * call that has ended rejects, as BuildDog's does.
  */
 const OWN = 'own work'
@@ -82,14 +82,17 @@ export function gated(host: MainHost) {
       if (key === 'getService' || key === 'requireService') {
         return (token: { key: string }) => gate(value.call(target, token), token.key)
       }
-      if (key === 'registerMethods') {
-        // Each call of a door's method is a call of its own.
-        return (methods: Record<string, { handler: (...args: unknown[]) => unknown }>) => {
-          for (const method of Object.values(methods)) {
-            const inner = method.handler
-            method.handler = (...args: unknown[]) => call(() => inner(...args))
+      if (key === 'registerPanels') {
+        // A viewer's subscribe and each of its actions are calls of their own.
+        return (panels: ReadonlyArray<{ id: string; server: Record<'subscribe' | 'receive' | 'reopen', (...args: unknown[]) => unknown> }>) => {
+          for (const panel of panels) {
+            const server = panel.server
+            for (const method of ['subscribe', 'receive', 'reopen'] as const) {
+              const inner = server[method].bind(server)
+              server[method] = (...args: unknown[]) => call(() => inner(...args))
+            }
           }
-          return value.call(target, methods)
+          return value.call(target, panels)
         }
       }
       return typeof value === 'function' ? value.bind(target) : value
@@ -234,6 +237,7 @@ export async function setup(options: SetupOptions = {}) {
         await worker.launcher.settled()
         if (!(await worker.launcher.sendsSettled())) break
       }
+      await worker.door?.settled()
       if (calls.late.length > 0) throw new Error(`BuildDog would have refused these calls, made after their call had answered: ${calls.late.join(', ')}`)
     },
     /** Answers every send that is being held, and stops holding new ones. */

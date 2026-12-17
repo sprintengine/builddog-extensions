@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@builddog/extension-sdk/extension.schema.json",
   "manifestVersion": 1,
   "id": "reviews",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "engines": {
     "studio": ">=0.13.0"
   },
@@ -20,6 +20,24 @@
   "main": "src/main.ts",
   "background": true,
   "contributes": {
+    "doors": [
+      {
+        "id": "reviews",
+        "title": "Reviews",
+        "icon": "check",
+        "ui": "surface",
+        "railIcon": "assets/reviews.svg",
+        "sidebar": true
+      }
+    ],
+    "events": [
+      {
+        "on": "workspace.created"
+      },
+      {
+        "on": "workspace.removed"
+      }
+    ],
     "mcpTools": [
       {
         "name": "review_request",
@@ -187,14 +205,6 @@
           },
           "additionalProperties": false
         }
-      }
-    ],
-    "panels": [
-      {
-        "id": "reviews",
-        "title": "Reviews",
-        "icon": "check",
-        "ui": "surface"
       }
     ]
   }

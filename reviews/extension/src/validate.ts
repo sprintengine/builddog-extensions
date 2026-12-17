@@ -1,4 +1,4 @@
-// Readers for what agents and the panel send. Every field is checked, extra
+// Readers for what agents and the door send. Every field is checked, extra
 // fields are refused, and each refusal is a sentence that the caller can act
 // on. Text that an agent wrote is cleaned (see `cleanText`) before its length
 // is checked, so what is stored is what was measured.
@@ -81,7 +81,7 @@ export const verdict = (input: Fields): Verdict => oneOf(input, 'verdict', VERDI
 
 /**
  * A path in the repository, as a reviewer names a file: relative, with no
- * `..` part, because the panel opens it in a workspace.
+ * `..` part, because the door opens it in a workspace.
  */
 function filePath(input: Fields, key = 'file'): string {
   const raw = text(input, key, { max: LIMITS.file, required: true, oneLine: true }) as string
