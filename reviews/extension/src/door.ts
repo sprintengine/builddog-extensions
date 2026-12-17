@@ -303,7 +303,6 @@ const startForm = Stack({
   gap: 'sm',
   visible: operates,
   children: [
-    Heading({ level: 1, text: 'New review' }),
     Row({
       gap: 'xs',
       align: 'center',
