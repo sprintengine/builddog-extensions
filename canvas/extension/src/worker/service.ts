@@ -574,8 +574,11 @@ export function createCanvasService(deps: CanvasServiceDeps) {
     const errors = validateEditRequest(request, liveIds(entry.elements))
     if (errors.length > 0) return { ok: false, error: firstError(errors) }
 
-    const applied = await runAgentMutation(entry, 'canvas_edit', actor, async (base, files) => {
-      const response = await deps.geometry.call({ kind: 'apply-edit', elements: base, files, edit: request })
+    const applied = await runAgentMutation(entry, 'canvas_edit', actor, async (base) => {
+      // No files go to the page: an edit only hands them back, and a board
+      // with many images would pass the 16 MiB that a page call may carry.
+      // The service merges the files that come back into the board's own.
+      const response = await deps.geometry.call({ kind: 'apply-edit', elements: base, files: {}, edit: request })
       if (!response.ok) return response
       const result = response.value.result
       return canvasOk({

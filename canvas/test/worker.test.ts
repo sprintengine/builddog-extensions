@@ -275,6 +275,36 @@ test('an agent edit that the person keeps touching is answered interrupted, and 
   }
 })
 
+test('an edit sends the hidden page no files, and keeps the board\u2019s images', async () => {
+  const fixture = await workerFixture()
+  try {
+    const { board } = await fixture.operate<{ board: CanvasBoardSummary }>('boards.create', { name: 'Images' })
+    const dataURL = `data:image/png;base64,${Buffer.alloc(60_000, 5).toString('base64')}`
+    const pieces = toPieces({
+      id: board.id,
+      door: DOOR,
+      baseRevision: 0,
+      elements: [{ id: 'img', type: 'image', x: 0, y: 0, width: 50, height: 50, version: 1, versionNonce: 1, isDeleted: false, fileId: 'f1' }],
+      appState: {},
+      files: { f1: { id: 'f1', mimeType: 'image/png', dataURL, created: 1 } },
+    })
+    for (const [index, data] of pieces.entries()) {
+      await fixture.operate('transfer.put', { transfer: 'images-01', index, pieces: pieces.length, data })
+    }
+    await fixture.operate('board.commit', { transfer: 'images-01', pieces: pieces.length })
+    const seen: unknown[] = []
+    fixture.beforeRequest.current = async (request) => {
+      if (request.kind === 'apply-edit') seen.push(request.files)
+    }
+    await drawBox(fixture, board.id, 'Caption', 200)
+    assert.deepEqual(seen, [{}])
+    const scene = await openScene(fixture, board.id)
+    assert.equal((scene.files.f1 as { dataURL: string }).dataURL, dataURL, 'the image is still on the board')
+  } finally {
+    fixture.dispose()
+  }
+})
+
 test('canvas_open shows the board only in a door that is open', async () => {
   const fixture = await workerFixture()
   try {
