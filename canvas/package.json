@@ -1,0 +1,42 @@
+{
+  "name": "canvas",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Canvas: whiteboards for the whole machine in BuildDog, which you draw on and agents read, edit and screenshot.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "biome lint",
+    "test": "builddog-extension test",
+    "validate": "builddog-extension validate extension",
+    "check": "npm run typecheck && npm run lint && npm test && builddog-extension check extension",
+    "vendor": "node scripts/vendor-excalidraw.mjs",
+    "dev": "builddog-extension dev watch extension --check --shot extension/.sprintengine/shots",
+    "pack": "builddog-extension pack extension"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@builddog/extension-sdk": "file:vendor/builddog-extension-sdk-4.0.0-beta.1.tgz",
+    "@excalidraw/excalidraw": "0.18.1",
+    "@excalidraw/mermaid-to-excalidraw": "3.6.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "@excalidraw/excalidraw": {
+      "@excalidraw/mermaid-to-excalidraw": "$@excalidraw/mermaid-to-excalidraw",
+      "@radix-ui/react-tabs": "^1.1.21",
+      "nanoid@^3": "^3.3.19"
+    },
+    "nanoid@^4": "^5.1.16"
+  },
+  "license": "MIT"
+}
