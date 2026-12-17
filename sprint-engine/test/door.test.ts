@@ -12,6 +12,7 @@ import { doorNavProblem, railIconProblem } from '@builddog/extension-sdk'
 import { type OpenedSurface, type OpenSurfaceOptions, openSurface } from '@builddog/extension-sdk/testing'
 
 import { boardNav, featureFilter, filterRows, fittedModel, MODEL_CARDS, projectFilter, projectKey } from '../extension/src/board'
+import { FILTER_KEY } from '../extension/src/door'
 import { OpError } from '../extension/src/errors'
 import { asChat, ROOT, setup } from './harness'
 import { manifest } from './manifest'
@@ -112,7 +113,7 @@ test('the door opens in no workspace, on every project, with every project and e
   assert.deepEqual(late, [])
 })
 
-test('a row of the sidebar filters that viewer’s board, each project’s features are under its name, and the door opens on the last row', async () => {
+test('a row of the sidebar filters that viewer’s board, a feature has no row, and the door opens on the last row', async () => {
   const { engine, owner, open, drawn } = await board()
   const feature = await engine.addFeature(ROOT, 'Search', '')
   await engine.add(ROOT, { title: 'App task' }, owner)
@@ -123,7 +124,6 @@ test('a row of the sidebar filters that viewer’s board, each project’s featu
   assert.deepEqual(rows(one), [
     ['All projects', ''],
     ['app', ''],
-    ['Search', 'app'],
     ['site', ''],
   ])
 
@@ -136,19 +136,27 @@ test('a row of the sidebar filters that viewer’s board, each project’s featu
   assert.equal(two.nav()?.selected, '*')
   assert.deepEqual(cardsIn(two, 'triage'), ['App task', 'Search task', 'Site task'])
 
-  await one.selectNavRow(featureFilter(feature.id))
-  await drawn(one, two)
-  assert.deepEqual(cardsIn(one, 'triage'), ['Search task'])
-  assert.deepEqual(cardsIn(two, 'triage'), ['App task', 'Search task', 'Site task'])
-
   // A new viewer opens on the row that was chosen last.
   const three = await open()
-  assert.equal(three.nav()?.selected, featureFilter(feature.id))
-  assert.deepEqual(cardsIn(three, 'triage'), ['Search task'])
-  // And the first two keep what they show.
+  assert.equal(three.nav()?.selected, projectFilter(ROOT))
+  assert.deepEqual(cardsIn(three, 'triage'), ['App task', 'Search task'])
+  // And the other keeps what it shows.
   assert.deepEqual(cardsIn(two, 'triage'), ['App task', 'Search task', 'Site task'])
+  await assert.rejects(one.selectNavRow(featureFilter(feature.id)), /no row/)
   await assert.rejects(one.selectNavRow('p:nowhere'), /no row "p:nowhere"/)
   clean(one, two, three)
+})
+
+test('a feature’s row that an older board remembered opens the door on every project', async () => {
+  const { engine, owner, open } = await board({ storage: { global: { [FILTER_KEY]: featureFilter('f1') } } })
+  const feature = await engine.addFeature(ROOT, 'Search', '')
+  assert.equal(feature.id, 'f1')
+  await engine.add(ROOT, { title: 'Search task', feature: feature.id }, owner)
+  await engine.add(SITE, { title: 'Site task' }, owner)
+  const viewer = await open()
+  assert.equal(viewer.nav()?.selected, '*')
+  assert.deepEqual(cardsIn(viewer, 'triage'), ['Search task', 'Site task'])
+  clean(viewer)
 })
 
 test('a project that leaves the sidebar sends its viewers to every project', async () => {
@@ -184,12 +192,12 @@ test('a project is listed while it has tasks or features, or while one of its wo
   await engine.addFeature(SITE, 'Search', '')
   await engine.add(ROOT, { title: 'One more' }, owner)
   await drawn(viewer)
-  assert.deepEqual(names(), ['All projects', 'app', 'site', 'Search'])
+  assert.deepEqual(names(), ['All projects', 'app', 'site'])
   clean(viewer)
 })
 
 test('while every project is shown, a task goes in the project chosen beside the field; otherwise in the one shown', async () => {
-  const { engine, open, drawn, run } = await board()
+  const { engine, open, drawn } = await board()
   const viewer = await open()
   const picker = { type: 'Select', label: 'The project that the task goes in' }
   // Both projects are open, and the first by name is chosen to begin with.
@@ -205,20 +213,15 @@ test('while every project is shown, a task goes in the project chosen beside the
   assert.equal((await engine.list()).find((row) => row.title === 'From every project')?.project, SITE)
   assert.deepEqual(cardsIn(viewer, 'triage'), ['From every project'])
 
-  // While a feature is shown, a task goes in it, and the picker is not drawn.
-  const made = await run('feature.add', { name: 'Search' })
-  assert.ok(made.ok)
-  const feature = made.result as { id: string }
-  await drawn(viewer)
-  await viewer.selectNavRow(featureFilter(feature.id))
+  // While a project is shown, a task goes in it, and the picker is not drawn.
+  await viewer.selectNavRow(projectFilter(ROOT))
   await drawn(viewer)
   assert.equal(viewer.find(picker), null)
-  await viewer.type({ label: 'Add a task' }, 'In the feature', { submit: true })
+  await viewer.type({ label: 'Add a task' }, 'In the app', { submit: true })
   await drawn(viewer)
-  const added = (await engine.list()).find((row) => row.title === 'In the feature')
+  const added = (await engine.list()).find((row) => row.title === 'In the app')
   assert.equal(added?.project, ROOT)
-  assert.equal(added?.featureId, feature.id)
-  assert.deepEqual(cardsIn(viewer, 'triage'), ['In the feature'])
+  assert.deepEqual(cardsIn(viewer, 'triage'), ['In the app'])
   clean(viewer)
 })
 
@@ -235,7 +238,7 @@ test('with no project open, a task cannot be added, and the door says why', asyn
   assert.match(viewer.refusals.at(-1)?.sentence ?? '', /Open a project in BuildDog first/)
 })
 
-test('the sidebar’s New feature asks for a name, adds it to the project shown or chosen, and shows it', async () => {
+test('the sidebar’s New feature asks for a name, adds it to the project shown or chosen, and shows that project', async () => {
   const { engine, open, drawn } = await board()
   const viewer = await open()
   await viewer.selectNavRow(projectFilter(SITE))
@@ -252,8 +255,8 @@ test('the sidebar’s New feature asks for a name, adds it to the project shown 
   const [feature] = await engine.features(SITE)
   assert.equal(feature?.name, 'Checkout')
   assert.equal(viewer.read('/view/featureDialog'), false)
-  assert.equal(viewer.nav()?.selected, featureFilter(feature?.id ?? ''))
-  assert.ok(rows(viewer).some(([label, section]) => label === 'Checkout' && section === 'site'))
+  assert.equal(viewer.nav()?.selected, projectFilter(SITE))
+  assert.ok(!rows(viewer).some(([label]) => label === 'Checkout'))
 
   // While every project is shown, the dialog asks for the project.
   await viewer.selectNavRow('*')
@@ -269,12 +272,13 @@ test('the sidebar’s New feature asks for a name, adds it to the project shown 
     (await engine.features(ROOT)).map((each) => each.name),
     ['Login'],
   )
+  assert.equal(viewer.nav()?.selected, projectFilter(ROOT))
   clean(viewer)
 })
 
 test('the sidebar’s list is one that the window takes, however many projects there are', () => {
   const projects = Array.from({ length: 1_200 }, (_, at) => `/Users/dev/projects/p${at}`)
-  const nav = boardNav(filterRows({ rows: [], features: [], projects }))
+  const nav = boardNav(filterRows({ rows: [], projects }))
   assert.equal(doorNavProblem(nav), null)
   assert.equal(nav.items[0]?.label, 'All projects')
 })

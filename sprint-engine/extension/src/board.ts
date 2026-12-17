@@ -78,12 +78,11 @@ export type CardModel = {
 export type FilterRow = {
   /** The filter that pressing the row chooses, which is the row's id. */
   key: string
-  /** The project's key, which a feature's row carries too; empty for every project. */
+  /** The project's key; empty for every project. */
   project: string
   name: string
-  /** The project's or the feature's progress, such as "3 of 8 done". */
+  /** The project's progress, such as "3 of 8 done". */
   words: string
-  feature: boolean
 }
 
 /** A project that a task or a feature can be added to, as a picker lists it. */
@@ -143,8 +142,8 @@ function wordsOf(progress: Progress): string {
   return progress.total === 0 ? 'No tasks yet' : `${progress.done} of ${progress.total} done`
 }
 
-function filterRow(key: string, project: string, name: string, rows: readonly TaskRow[], feature: boolean): FilterRow {
-  return { key, project, name, words: wordsOf(progressOf(rows)), feature }
+function filterRow(key: string, project: string, name: string, rows: readonly TaskRow[]): FilterRow {
+  return { key, project, name, words: wordsOf(progressOf(rows)) }
 }
 
 /** Each project's name on the board: its folder's name, and its parent's too when two folders share a name. */
@@ -168,37 +167,26 @@ export const NEW_FEATURE = 'New feature'
 /** The most rows that BuildDog's sidebar takes. */
 const NAV_MAX_ROWS = 1000
 
-/** The rows of the sidebar: every project, then each project by name, each followed by its features. */
-export function filterRows(state: Pick<BoardState, 'rows' | 'features' | 'projects'>): FilterRow[] {
+/** The rows of the sidebar: every project, then each project by name. A feature has no row of its own. */
+export function filterRows(state: Pick<BoardState, 'rows' | 'projects'>): FilterRow[] {
   const live = state.rows.filter(isLive)
   const projects = [...projectNames(state)]
     .map(([project, name]) => ({ project, name }))
     .sort((a, b) => a.name.localeCompare(b.name))
-    .flatMap(({ project, name }) => {
-      const own = live.filter((row) => row.project === project)
+    .map(({ project, name }) => {
       const key = projectKey(project)
-      const features = state.features
-        .filter((feature) => feature.project === project && !feature.archived)
-        .map((feature) => filterRow(featureFilter(feature.id), key, oneLine(feature.name, 60) || feature.id, own.filter((row) => row.featureId === feature.id), true))
-      return [filterRow(`p:${key}`, key, name, own, false), ...features]
+      return filterRow(`p:${key}`, key, name, live.filter((row) => row.project === project))
     })
-  return [filterRow(EVERY, '', ALL_PROJECTS, live, false), ...projects]
+  return [filterRow(EVERY, '', ALL_PROJECTS, live), ...projects]
 }
 
 /**
- * The sidebar's rows, which every viewer of the door shares. Every project
- * and each project come first, with their progress. Each project's features
- * follow under the project's name. The row at the top makes a feature in the
- * project that the viewer shows, or in one that it chooses.
+ * The sidebar's rows, which every viewer of the door shares: every project,
+ * then each project, with their progress. The row at the top makes a feature
+ * in the project that the viewer shows, or in one that it chooses.
  */
 export function boardNav(rows: readonly FilterRow[]): ExtensionDoorNav {
-  const names = new Map(rows.filter((row) => !row.feature).map((row) => [row.project, row.name]))
-  const items = rows.map((row) => ({
-    id: row.key,
-    label: row.name,
-    detail: row.words,
-    ...(row.feature ? { section: names.get(row.project) ?? row.project } : {}),
-  }))
+  const items = rows.map((row) => ({ id: row.key, label: row.name, detail: row.words }))
   return { items: items.slice(0, NAV_MAX_ROWS), create: { label: NEW_FEATURE } }
 }
 
@@ -215,10 +203,9 @@ export function projectOfFilter(filter: string, state: Pick<BoardState, 'rows' |
   return null
 }
 
-/** Whether a filter still shows something that the board knows. */
+/** Whether a filter still shows something that the board knows. A feature's filter, which an older board stored, is no longer a row. */
 export function filterKnown(filter: string, state: Pick<BoardState, 'rows' | 'features' | 'projects'>): boolean {
   if (filter === EVERY) return true
-  if (filter.startsWith('f:')) return state.features.some((feature) => feature.id === filter.slice(2) && !feature.archived)
   return filter.startsWith('p:') && projectOfFilter(filter, state) !== null
 }
 
@@ -337,7 +324,7 @@ export function boardModel(state: BoardState, filters: Iterable<string>, caps: C
   const rows = filterRows(state)
   return {
     nav: boardNav(rows),
-    projects: rows.filter((row) => !row.feature && row.key !== EVERY).map((row) => ({ value: row.project, label: row.name })),
+    projects: rows.filter((row) => row.key !== EVERY).map((row) => ({ value: row.project, label: row.name })),
     lanes,
     settings: {
       hasCli: Boolean(cli),

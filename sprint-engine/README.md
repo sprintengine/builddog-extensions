@@ -5,7 +5,7 @@ themselves. It opens from its glyph on the app rail and fills the window, as
 Settings does, and while it is open BuildDog's sidebar lists every project
 with how far along each one is. There is one board for the machine, and each
 task belongs to a project. You see the work of every project together, or
-choose one project or one of its features. Agents record their own work on it
+choose one project. Agents record their own work on it
 through tools that the extension gives them, and the board can start an agent
 on every task you mark Ready, in whichever project it belongs to.
 
@@ -332,23 +332,23 @@ sentence.
 
 - While the door is open, BuildDog's sidebar lists "All projects" first, then
   each project by its folder's name, each with how many of its tasks are
-  done. Each project's features follow under the project's name, with theirs.
+  done. A feature has no row of its own, and a Triage card names its feature.
   A project is listed while it has tasks or features, or while one of its
   workspaces is open. Pressing a row shows only its tasks. On the phone the
   list comes first, and pressing a row opens the board on it.
 - What a window shows is its own, so pressing a row in one window changes no
   other window. The door opens on the row that was pressed last, unless that
-  row is gone. A window that shows a project or a feature that leaves the
-  list shows every project instead.
+  row is gone. A window that shows a project that leaves the list shows every
+  project instead.
 - The row at the top of the list makes a new feature. It asks for the
   feature's name, and while every project is shown, for its project too.
-  The new feature is then shown.
+  The window then shows the new feature's project.
 - "All projects" shows the tasks of every project together, and each card
   ends with its project's name.
 - The bar along the top has a field that adds a task to Triage, the board's
   agent, the switch that lets agents pick up Ready tasks, with how many may
   work at once, and a button that lists the archived tasks. A task added
-  while a project or a feature is shown goes in it. While every project is
+  while a project is shown goes in it. While every project is
   shown, a list beside the field says which project it goes in. The board's
   agent is the CLI and model that a task without its own runs on, chosen with
   BuildDog's own agent picker. The worker turns pick-up on only for a board

@@ -80,6 +80,7 @@ import {
   filterRows,
   fittedModel,
   NO_BOARD_AGENT,
+  projectFilter,
   projectKey,
   projectOfKey,
   boardAgent,
@@ -636,7 +637,7 @@ export function createBoardDoor(deps: BoardDoorDeps) {
   /** The filters that the shared model holds cards for: every viewer's, and the one that a new viewer opens on. */
   const wanted = (): string[] => [remembered, ...door.viewers().map((viewer) => filterOf(viewer.id))]
   /** The key of the project that a new task or feature goes in, when the viewer has chosen none: the first project. */
-  const firstProject = (): string => filterRows(state).find((row) => !row.feature && row.key !== EVERY)?.project ?? ''
+  const firstProject = (): string => filterRows(state).find((row) => row.key !== EVERY)?.project ?? ''
   const mayOperate = (event: Event | ViewEvent): boolean =>
     event.viewer.invoker.clientId === 'owner' || event.viewer.invoker.grants.includes('extension:operate')
 
@@ -740,7 +741,7 @@ export function createBoardDoor(deps: BoardDoorDeps) {
       return
     }
     state = await readBoard()
-    // A feature that was archived, or a project that is gone, is no longer a row: its viewers show every project.
+    // A project that is gone, or a feature that an older board's viewer showed, is no longer a row: its viewers show every project.
     const gone = new Set<string>()
     if (!filterKnown(remembered, state)) remembered = EVERY
     for (const [viewerId, filter] of filters) {
@@ -914,8 +915,8 @@ export function createBoardDoor(deps: BoardDoorDeps) {
       if (!done(answer, event)) return
       event.view.write('/view/featureDialog', false)
       event.view.write('/view/featureDraft', '')
-      // The viewer shows the new feature.
-      await choose(event, `f:${answer.result.id}`)
+      // The viewer shows the new feature's project.
+      await choose(event, projectFilter(project))
     },
 
     async 'board.move'(event) {
@@ -944,11 +945,9 @@ export function createBoardDoor(deps: BoardDoorDeps) {
       if (!title) return event.edit.refuse('Write a title for the task first.')
       const project = projectFor(event, event.context.project)
       if (!project) return event.edit.refuse(firstProject() ? CHOOSE_PROJECT : NO_PROJECT)
-      const filter = filterOf(event.viewer.id)
-      const feature = filter.startsWith('f:') ? state.features.find((each) => each.id === filter.slice(2))?.name : undefined
       const press = `add\n${project}\n${title}`
       if (again(event, press)) return event.edit.refuse(`“${title}” was just added.`)
-      const answer = await pressed(event, press, () => owner.run('task.add', { title, ...(feature ? { feature } : {}) }, { project }))
+      const answer = await pressed(event, press, () => owner.run('task.add', { title }, { project }))
       if (!done(answer, event)) return
       keepFor(event.viewer.id, answer.result.id)
       event.view.remove('/view/draft')
