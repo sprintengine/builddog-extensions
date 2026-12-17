@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
-    "@builddog/extension-sdk": "file:vendor/builddog-extension-sdk-4.0.0-beta.2.tgz",
+    "@builddog/extension-sdk": "file:vendor/builddog-extension-sdk-0.13.0.tgz",
     "@excalidraw/excalidraw": "0.18.1",
     "@excalidraw/mermaid-to-excalidraw": "3.6.0",
     "@types/node": "^24.0.0",
