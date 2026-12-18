@@ -340,6 +340,14 @@ sentence.
   other window. The door opens on the row that was pressed last, unless that
   row is gone. A window that shows a project that leaves the list shows every
   project instead.
+- When Sprint Engine is installed on several of the person's machines, such
+  as a desktop and its WSL distribution, each BuildDog client shows one board
+  for all of them. Its lanes hold the tasks of every machine, and its counts
+  add them up. A task that is moved, opened or changed stays on its own
+  machine, and a project's button adds the task on the machine that has that
+  project. Pressing a project's row shows that machine's board alone. The
+  door declares this with `merge` in extension.json, which a client reads
+  from BuildDog 0.14.0.
 - The row at the top of the list makes a new feature. It asks for the
   feature's name, and while every project is shown, for its project too.
   The window then shows the new feature's project.
@@ -348,8 +356,9 @@ sentence.
 - The bar along the top has a field that adds a task to Triage, the board's
   agent, the switch that lets agents pick up Ready tasks, with how many may
   work at once, and a button that lists the archived tasks. A task added
-  while a project is shown goes in it. While every project is
-  shown, a list beside the field says which project it goes in. The board's
+  while a project is shown goes in it. While every project is shown, a
+  button for each project appears beside the field once it holds words, and
+  the button that is pressed says which project the task goes in. The board's
   agent is the CLI and model that a task without its own runs on, chosen with
   BuildDog's own agent picker. The worker turns pick-up on only for a board
   with a default CLI, so without one the switch is off and disabled, and a

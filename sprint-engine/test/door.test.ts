@@ -196,32 +196,53 @@ test('a project is listed while it has tasks or features, or while one of its wo
   clean(viewer)
 })
 
-test('while every project is shown, a task goes in the project chosen beside the field; otherwise in the one shown', async () => {
+test('while every project is shown, a task goes in the project whose button adds it; otherwise in the one shown', async () => {
   const { engine, open, drawn } = await board()
   const viewer = await open()
-  const picker = { type: 'Select', label: 'The project that the task goes in' }
-  // Both projects are open, and the first by name is chosen to begin with.
-  assert.equal(viewer.read('/view/addProject'), projectKey(ROOT))
+  const buttons = () => viewer.findAll({ type: 'Button' }).map((button) => button.text).filter((text) => text.startsWith('Add to'))
+  // A button for each open project, drawn once the field holds words.
+  assert.deepEqual(buttons(), [])
   assert.deepEqual(
-    ((viewer.find(picker)?.props.options ?? []) as Array<{ label: string }>).map((option) => option.label),
-    ['app', 'site'],
+    (viewer.read('/addTo') as Array<{ label: string }>).map((option) => option.label),
+    ['Add to app', 'Add to site'],
   )
-  await viewer.select(picker, projectKey(SITE))
-  await viewer.type({ label: 'Add a task' }, 'From every project', { submit: true })
+  await viewer.type({ label: 'Add a task' }, 'From every project')
+  assert.deepEqual(buttons(), ['Add to app', 'Add to site'])
+  // Enter does not choose a project for the person.
+  await viewer.submit({ label: 'Add a task' })
   await drawn(viewer)
-  assert.deepEqual(viewer.refusals, [])
+  assert.equal(viewer.refusals.at(-1)?.sentence, 'Press the button of the project that the task goes in.')
+  await viewer.press({ type: 'Button', text: 'Add to site' })
+  await drawn(viewer)
   assert.equal((await engine.list()).find((row) => row.title === 'From every project')?.project, SITE)
   assert.deepEqual(cardsIn(viewer, 'triage'), ['From every project'])
+  assert.deepEqual(buttons(), [])
 
-  // While a project is shown, a task goes in it, and the picker is not drawn.
+  // While a project is shown, Enter adds the task to it, and no button is drawn.
   await viewer.selectNavRow(projectFilter(ROOT))
   await drawn(viewer)
-  assert.equal(viewer.find(picker), null)
-  await viewer.type({ label: 'Add a task' }, 'In the app', { submit: true })
+  await viewer.type({ label: 'Add a task' }, 'In the app')
+  assert.deepEqual(buttons(), [])
+  await viewer.submit({ label: 'Add a task' })
   await drawn(viewer)
   const added = (await engine.list()).find((row) => row.title === 'In the app')
   assert.equal(added?.project, ROOT)
   assert.deepEqual(cardsIn(viewer, 'triage'), ['In the app'])
+  clean(viewer)
+})
+
+test('a client that merges the board from several machines finds each list and count that the door declares', async () => {
+  const { open } = await board()
+  const viewer = await open()
+  const door = manifest.contributes.doors.find((each) => each.id === 'board')
+  const merge = door && 'merge' in door ? door.merge : undefined
+  assert.deepEqual(merge, { lists: ['/lanes/*', '/addTo'], sum: ['/view/counts/*'] })
+  // Each joined list is in the model, and each item has the key that its template names.
+  const lanes = viewer.read('/lanes') as Record<string, Array<{ id: string }>>
+  assert.ok(Object.keys(lanes).length > 0)
+  for (const item of viewer.read('/addTo') as Array<{ value: string; label: string }>) assert.ok(item.value && item.label)
+  // Each added-up count is a number.
+  for (const count of Object.values(viewer.read('/view/counts') as Record<string, unknown>)) assert.equal(typeof count, 'number')
   clean(viewer)
 })
 
@@ -568,6 +589,9 @@ test('a cut lane says how many tasks it hides, and draws a task that its viewer 
   const { engine, owner, open, drawn } = await board()
   for (let i = 1; i <= 60; i += 1) await engine.add(ROOT, { title: `Task ${i}` }, owner)
   const viewer = await open()
+  // Enter adds a task to the project that the viewer shows.
+  await viewer.selectNavRow(projectFilter(ROOT))
+  await drawn(viewer)
   const other = await open()
   assert.equal(cardsIn(viewer, 'triage').length, 50)
   assert.equal(moreIn(viewer, 'triage'), '10 more tasks are not shown.')
@@ -661,6 +685,9 @@ test('a press that is sent twice is done once, and the second is refused with a 
   await engine.add(ROOT, { title: 'A' }, owner)
   await engine.move('t1', 'in_review', undefined, owner)
   const viewer = await open()
+  // Enter adds a task to the project that the viewer shows.
+  await viewer.selectNavRow(projectFilter(ROOT))
+  await drawn(viewer)
 
   // Enter pressed twice before the field was emptied.
   viewer.hold()
@@ -705,6 +732,9 @@ test('a press whose operation throws can be pressed again, and a move checks aga
   const { engine, owner, open, drawn } = await board()
   await engine.add(ROOT, { title: 'A' }, owner)
   const viewer = await open()
+  // Enter adds a task to the project that the viewer shows.
+  await viewer.selectNavRow(projectFilter(ROOT))
+  await drawn(viewer)
   const add = engine.add
   engine.add = async () => {
     throw new Error('The disk is full.')
