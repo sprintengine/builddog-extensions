@@ -1,6 +1,6 @@
 {
   "name": "canvas",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Canvas: whiteboards for the whole machine in BuildDog, which you draw on and agents read, edit and screenshot.",
   "type": "module",
