@@ -60,6 +60,29 @@
       "source": { "url": "https://github.com/sprintengine/builddog-extensions.git", "ref": "main", "path": "sprint-engine/extension" },
       "releases": [
         {
+          "version": "0.4.0",
+          "commit": "1fb4f55d72f33ee5a04be92971df8fbfd6ee84a7",
+          "contentHash": "e9b897a5dd2bf3fd3efe64ae4fb5dc9224ae2d4d8ad265cadd2cc00de1260aac",
+          "tier": "worker",
+          "minimumStudio": "0.14.0",
+          "permissions": ["conversation:own", "limits:read", "pull-requests:read", "storage:own", "tools:contribute", "workspace:operate", "workspace:read"],
+          "contributes": [
+            { "kind": "doors", "name": "board" },
+            { "kind": "mcpTools", "name": "sprint_list" },
+            { "kind": "mcpTools", "name": "sprint_get" },
+            { "kind": "mcpTools", "name": "sprint_add" },
+            { "kind": "mcpTools", "name": "sprint_take" },
+            { "kind": "mcpTools", "name": "sprint_note" },
+            { "kind": "mcpTools", "name": "sprint_link" },
+            { "kind": "mcpTools", "name": "sprint_review" },
+            { "kind": "events", "name": "workspace.created" },
+            { "kind": "events", "name": "workspace.removed" },
+            { "kind": "skills", "name": "sprint-engine" }
+          ],
+          "name": "Sprint Engine",
+          "license": "MIT"
+        },
+        {
           "version": "0.3.1",
           "commit": "902f81c78512cc2588af02cc2f83235569b72dc3",
           "contentHash": "6aa80ad261cac1b250bbc55dfdaf3fd7cd6743b6aba17e815c1ed41fd5bd6e50",
