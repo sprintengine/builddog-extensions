@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@builddog/extension-sdk/extension.schema.json",
   "manifestVersion": 1,
   "id": "canvas",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "engines": {
     "studio": ">=0.13.0"
   },
