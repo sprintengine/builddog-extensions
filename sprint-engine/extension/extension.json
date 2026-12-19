@@ -32,7 +32,8 @@
         "sidebar": true,
         "merge": {
           "lists": ["/lanes/*", "/addTo"],
-          "sum": ["/view/counts/*"]
+          "sum": ["/view/counts/*"],
+          "rows": ["*"]
         }
       }
     ],

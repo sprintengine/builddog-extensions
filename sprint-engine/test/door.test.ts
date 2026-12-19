@@ -236,7 +236,7 @@ test('a client that merges the board from several machines finds each list and c
   const viewer = await open()
   const door = manifest.contributes.doors.find((each) => each.id === 'board')
   const merge = door && 'merge' in door ? door.merge : undefined
-  assert.deepEqual(merge, { lists: ['/lanes/*', '/addTo'], sum: ['/view/counts/*'] })
+  assert.deepEqual(merge, { lists: ['/lanes/*', '/addTo'], sum: ['/view/counts/*'], rows: ['*'] })
   // Each joined list is in the model, and each item has the key that its template names.
   const lanes = viewer.read('/lanes') as Record<string, Array<{ id: string }>>
   assert.ok(Object.keys(lanes).length > 0)
