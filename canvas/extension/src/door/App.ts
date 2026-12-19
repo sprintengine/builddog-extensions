@@ -149,14 +149,32 @@ export function App({ studio, client, door, onFirstPaint }: AppProps) {
     }
   }, [hub, refresh, studio])
 
+  // A row's menu for a board that the list does not hold yet. When the person
+  // chooses Rename or Delete on a board of a machine whose page is not drawn,
+  // the page is drawn for it and hears the menu before its list has loaded.
+  // The menu waits for the next list, which opens its dialog when it holds the
+  // board, and drops it when it does not.
+  const heldMenu = useRef<{ id: string; action: string } | null>(null)
+
   const onMenu = useCallback(
     (id: string, action: string) => {
       const board = boards?.find((row) => row.id === id)
-      if (!board) return
+      if (!board) {
+        heldMenu.current = { id, action }
+        return
+      }
       if (action === 'rename' || action === 'delete') setDialog({ kind: action, board })
     },
     [boards],
   )
+
+  useEffect(() => {
+    const held = heldMenu.current
+    if (!boards || !held) return
+    heldMenu.current = null
+    const board = boards.find((row) => row.id === held.id)
+    if (board && (held.action === 'rename' || held.action === 'delete')) setDialog({ kind: held.action, board })
+  }, [boards])
 
   // The sidebar.
   useEffect(() => {
