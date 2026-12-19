@@ -172,17 +172,25 @@ const header = Row({
             placeholder: 'Add a task to Triage',
             maxLength: LIMITS.title,
             value: bind('/view/draft'),
-            onSubmit: action('task.add', { context: { project: bind('/view/addProject') } }),
+            // While one project is shown, the task goes in it. While every project is shown, a project's button adds it.
+            onSubmit: action('task.add'),
           }),
         }),
-        // While every project is shown, the task goes in the project chosen here.
-        Select({
-          label: 'The project that the task goes in',
-          labelHidden: true,
-          placeholder: 'No project is open',
-          options: bind('/projects'),
-          value: bind('/view/addProject'),
-          visible: equals(bind('/view/filter'), EVERY),
+        // While every project is shown, a button for each project adds the task there. Each button is an item of the
+        // joined list `/addTo`, so on a board merged from several machines it adds the task on its own project's machine.
+        Row({
+          gap: 'sm',
+          wrap: true,
+          visible: both(may, equals(bind('/view/filter'), EVERY), filled('/view/draft')),
+          children: each(
+            '/addTo',
+            'value',
+            Button({
+              text: bind('label'),
+              variant: 'outline',
+              onPress: action('task.add', { context: { project: bind('value'), title: bind('/view/draft') } }),
+            }),
+          ),
         }),
       ],
     }),
@@ -544,7 +552,7 @@ const REPEAT_MS = 5_000
 const PRESS_KEPT_MS = 60_000
 const CREATE_REFUSED = 'This would start an agent, which needs the right to create chats in BuildDog. This window does not have it.'
 const OPERATE_REFUSED = 'This would stop or message the chat that works on this task, which needs the right to operate chats in BuildDog. This window does not have it.'
-const CHOOSE_PROJECT = 'Choose the project that the task goes in.'
+const CHOOSE_PROJECT = 'Press the button of the project that the task goes in.'
 const NO_PROJECT = 'Open a project in BuildDog first, so that the board has one to add to.'
 /** How many of the tasks that a viewer just added or moved its lanes keep drawn. */
 const KEPT = 10
@@ -885,7 +893,8 @@ export function createBoardDoor(deps: BoardDoorDeps) {
 
   /**
    * The project of a viewer's filter, or, while it shows every project, the
-   * one that the press names: the project chosen beside the field.
+   * one that the press names: the project of the button that adds a task, or
+   * the one chosen in the dialog for a new feature.
    */
   const projectFor = (event: Event, chosen: Value | undefined): string | null => {
     const shown = projectOfFilter(filterOf(event.viewer.id), state)
@@ -941,7 +950,8 @@ export function createBoardDoor(deps: BoardDoorDeps) {
     },
 
     async 'task.add'(event) {
-      const title = textOf(event.context.$event).trim()
+      // Enter in the field sends what it holds; a project's button sends the field's words as `title`.
+      const title = textOf(event.context.title ?? event.context.$event).trim()
       if (!title) return event.edit.refuse('Write a title for the task first.')
       const project = projectFor(event, event.context.project)
       if (!project) return event.edit.refuse(firstProject() ? CHOOSE_PROJECT : NO_PROJECT)
@@ -1242,7 +1252,6 @@ export function createBoardDoor(deps: BoardDoorDeps) {
         filter,
         // The sidebar shows the row that the door opened on as chosen.
         nav: { selected: filter },
-        addProject: firstProject(),
         counts: countsFor(state.rows, filter),
         pickUp: picksUp(state.settings),
         agent: boardAgent(state.settings),

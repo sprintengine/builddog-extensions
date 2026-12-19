@@ -2,9 +2,9 @@
   "$schema": "../node_modules/@builddog/extension-sdk/extension.schema.json",
   "manifestVersion": 1,
   "id": "sprint-engine",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "engines": {
-    "studio": ">=0.13.0"
+    "studio": ">=0.14.0"
   },
   "tier": "worker",
   "name": "Sprint Engine",
@@ -29,7 +29,12 @@
         "icon": "check",
         "ui": "surface",
         "railIcon": "assets/sprint-engine.svg",
-        "sidebar": true
+        "sidebar": true,
+        "merge": {
+          "lists": ["/lanes/*", "/addTo"],
+          "sum": ["/view/counts/*"],
+          "rows": ["*"]
+        }
       }
     ],
     "events": [

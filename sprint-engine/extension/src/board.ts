@@ -91,8 +91,10 @@ export type ProjectOption = { value: string; label: string }
 export type BoardModel = {
   /** The rows of BuildDog's sidebar while the door is open, which every viewer shares. */
   nav: ExtensionDoorNav
-  /** Every project by name, for the picker that chooses where a task or a feature goes. */
+  /** Every project by name, for the picker that chooses where a feature goes. */
   projects: ProjectOption[]
+  /** A button for each project, which adds the task in the field there while every project is shown. */
+  addTo: ProjectOption[]
   lanes: Record<Lane, CardModel[]>
   /** The board's agent and its pick-up switch are in each viewer's view, so that a refused change can be set back. */
   settings: {
@@ -325,6 +327,7 @@ export function boardModel(state: BoardState, filters: Iterable<string>, caps: C
   return {
     nav: boardNav(rows),
     projects: rows.filter((row) => row.key !== EVERY).map((row) => ({ value: row.project, label: row.name })),
+    addTo: rows.filter((row) => row.key !== EVERY).map((row) => ({ value: row.project, label: `Add to ${row.name}` })),
     lanes,
     settings: {
       hasCli: Boolean(cli),
