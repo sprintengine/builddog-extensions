@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict'
 
-import type { HiddenPageStudio } from '@builddog/extension-sdk'
+import type { ExtensionDoorNav, HiddenPageStudio } from '@builddog/extension-sdk'
 import { createFakeMainHost, type FakeMainHost, mountHiddenPage } from '@builddog/extension-sdk/testing'
 
 import type { CanvasEditorBridge } from '../extension/src/geometry/editorBridge'
@@ -152,6 +152,8 @@ export type WorkerFixture = {
   main: FakeMainHost
   /** The methods that the worker called on the hidden page, in order. */
   pageCalls: string[]
+  /** Each list that the worker set for the door's sidebar and BuildDog took, in order. */
+  navs: ExtensionDoorNav[]
   /** Run before the page handles each request, to arrange what happens while it is away. */
   beforeRequest: { current: ((request: CanvasWorkerRequest) => Promise<void>) | null }
   read<T>(method: string, params: unknown): Promise<T>
@@ -198,6 +200,12 @@ export async function workerFixture(options: StubBridgeOptions & { now?: () => n
     { id: 'geometry' },
   )
   const main = createFakeMainHost({ manifest, now, hiddenPages: { geometry: page } })
+  const navs: ExtensionDoorNav[] = []
+  const setDoorNav = main.host.setDoorNav.bind(main.host)
+  main.host.setDoorNav = async (door, nav) => {
+    await setDoorNav(door, nav)
+    navs.push(structuredClone(main.doorNavs.get(door) as ExtensionDoorNav))
+  }
   activate(main.host, { now })
   await main.startup()
 
@@ -219,6 +227,7 @@ export async function workerFixture(options: StubBridgeOptions & { now?: () => n
   return {
     main,
     pageCalls,
+    navs,
     beforeRequest,
     answer,
     read: (method, params) => expectOk('read', method, params),

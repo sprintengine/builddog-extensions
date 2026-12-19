@@ -1,5 +1,6 @@
 // The door's rows in the sidebar, checked by the rules that BuildDog's window
-// checks them with, and carried through the SDK's fake frame.
+// checks them with, and the door hearing them pressed through the SDK's fake
+// frame. The worker sets the rows (worker-nav.test.ts).
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -7,8 +8,7 @@ import { test } from 'node:test'
 import { doorNavProblem } from '@builddog/extension-sdk'
 import { createFakeFrameHost } from '@builddog/extension-sdk/testing'
 
-import { boardNav } from '../extension/src/door/nav'
-import { shortTime } from '../extension/src/door/words'
+import { boardNav, shortTime } from '../extension/src/shared/nav'
 import type { CanvasBoardSummary } from '../extension/src/shared/types'
 import { manifest } from './manifest'
 
@@ -49,12 +49,11 @@ test('the time beside a board is short', () => {
   assert.equal(shortTime(NOW - 40 * 86_400_000, NOW), 'Nov 7')
 })
 
-test('the door sets its rows and hears them pressed through the frame', async () => {
+test('the door hears its rows pressed through the frame, and says which board it shows', async () => {
   const frame = createFakeFrameHost({ manifest })
   const studio = frame.studio({ point: 'doors', id: 'canvas' })
   assert.ok(studio.nav, 'a door with a sidebar has nav')
-  await studio.nav.set(boardNav([board('b1', 'Architecture', 0)], 'b1', NOW))
-  assert.equal(frame.nav.canvas?.items[0]?.label, 'Architecture')
+  await studio.nav.select('b1')
   const heard: unknown[] = []
   studio.on('nav.select', (payload) => heard.push(['select', payload.id]))
   studio.on('nav.create', () => heard.push(['create']))
