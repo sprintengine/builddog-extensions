@@ -245,6 +245,29 @@
       "source": { "url": "https://github.com/sprintengine/builddog-extensions.git", "ref": "main", "path": "canvas/extension" },
       "releases": [
         {
+          "version": "1.1.0",
+          "commit": "236a639c337a8fc879ce4979b43341b75314f375",
+          "contentHash": "bde156e4c4d371e51322cd9e5481aa02c81d50221298588fa8ea4131fc248125",
+          "tier": "worker",
+          "minimumStudio": "0.15.0",
+          "permissions": ["storage:own", "tools:contribute"],
+          "contributes": [
+            { "kind": "doors", "name": "canvas" },
+            { "kind": "mcpTools", "name": "canvas_list" },
+            { "kind": "mcpTools", "name": "canvas_open" },
+            { "kind": "mcpTools", "name": "canvas_describe" },
+            { "kind": "mcpTools", "name": "canvas_find" },
+            { "kind": "mcpTools", "name": "canvas_edit" },
+            { "kind": "mcpTools", "name": "canvas_layout" },
+            { "kind": "mcpTools", "name": "canvas_import" },
+            { "kind": "mcpTools", "name": "canvas_screenshot" },
+            { "kind": "skills", "name": "canvas" }
+          ],
+          "name": "Canvas",
+          "license": "MIT",
+          "repository": "https://github.com/sprintengine/builddog-extensions"
+        },
+        {
           "version": "1.0.1",
           "commit": "902f81c78512cc2588af02cc2f83235569b72dc3",
           "contentHash": "4559b02d581889301eae0e80d054b15f7d7700f206ad0603a0e73e2f6e4b4109",

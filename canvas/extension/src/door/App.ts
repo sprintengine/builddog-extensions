@@ -1,10 +1,14 @@
 // The door: the machine's boards in BuildDog's sidebar, and the board that is
 // selected in the editor, which fills the door.
 //
-// The list lives in the sidebar (`studio.nav`), newest first, with a row that
-// makes a new board and Rename and Delete on each row's menu. On a BuildDog
-// that has no sidebar for doors yet, the same rows go at the top of the
-// editor's own menu instead, so that a board can still be switched.
+// The list lives in the sidebar, newest first, with a row that makes a new
+// board and Rename and Delete on each row's menu. The worker sets its rows
+// (worker/nav.ts), so that a client lists every machine's boards without
+// loading their pages. The door hears what the person does with its own
+// machine's rows (`nav.select`, `nav.create`, `nav.menu`), and says which board
+// it shows (`nav.select`), so that the sidebar follows it. On a BuildDog that
+// has no sidebar for doors, the same rows go at the top of the editor's own
+// menu instead, so that a board can still be switched.
 
 import type { ReactNode } from 'react'
 
@@ -15,14 +19,10 @@ import type { CanvasBoardSummary } from '../shared/types'
 import { MainMenu, React } from '../vendor/excalidraw'
 import type { DoorClient } from './client'
 import { type BoardSignal, type BoardSignals, Editor } from './Editor'
-import { boardNav } from './nav'
 import { words } from './words'
 
 const h = React.createElement
 const { useCallback, useEffect, useMemo, useRef, useState } = React
-
-/** How long the door waits after a board changes before it asks for the list again, for the times beside each row. */
-const LIST_REFRESH_MS = 2_000
 
 type Opened = { id: string; scene: BoardScene; epoch: number } | { id: string; error: string }
 type Dialog = { kind: 'rename' | 'delete'; board: CanvasBoardSummary } | null
@@ -130,15 +130,7 @@ export function App({ studio, client, door, onFirstPaint }: AppProps) {
   }, [client, door, onFirstPaint, selected])
 
   // The worker's signals.
-  const refreshTimer = useRef<number | null>(null)
   useEffect(() => {
-    const later = () => {
-      if (refreshTimer.current !== null) return
-      refreshTimer.current = window.setTimeout(() => {
-        refreshTimer.current = null
-        void refresh()
-      }, LIST_REFRESH_MS)
-    }
     const pushes = studio.on('push', ({ topic, payload }) => {
       if (topic === 'boards.changed') void refresh()
       else if (topic === 'board.show') {
@@ -146,7 +138,6 @@ export function App({ studio, client, door, onFirstPaint }: AppProps) {
         void refresh(id)
       } else if (topic === 'board.changed') {
         hub.tell({ topic, payload: payload as CanvasSignals['board.changed'] })
-        later()
       } else if (topic === 'board.presence') {
         hub.tell({ topic, payload: payload as CanvasSignals['board.presence'] })
       }
@@ -155,18 +146,35 @@ export function App({ studio, client, door, onFirstPaint }: AppProps) {
     return () => {
       pushes.dispose()
       themes.dispose()
-      if (refreshTimer.current !== null) window.clearTimeout(refreshTimer.current)
     }
   }, [hub, refresh, studio])
+
+  // A row's menu for a board that the list does not hold yet. When the person
+  // chooses Rename or Delete on a board of a machine whose page is not drawn,
+  // the page is drawn for it and hears the menu before its list has loaded.
+  // The menu waits for the next list, which opens its dialog when it holds the
+  // board, and drops it when it does not.
+  const heldMenu = useRef<{ id: string; action: string } | null>(null)
 
   const onMenu = useCallback(
     (id: string, action: string) => {
       const board = boards?.find((row) => row.id === id)
-      if (!board) return
+      if (!board) {
+        heldMenu.current = { id, action }
+        return
+      }
       if (action === 'rename' || action === 'delete') setDialog({ kind: action, board })
     },
     [boards],
   )
+
+  useEffect(() => {
+    const held = heldMenu.current
+    if (!boards || !held) return
+    heldMenu.current = null
+    const board = boards.find((row) => row.id === held.id)
+    if (board && (held.action === 'rename' || held.action === 'delete')) setDialog({ kind: held.action, board })
+  }, [boards])
 
   // The sidebar.
   useEffect(() => {
@@ -180,12 +188,6 @@ export function App({ studio, client, door, onFirstPaint }: AppProps) {
       for (const subscription of subscriptions) subscription.dispose()
     }
   }, [createBoard, nav, onMenu, select, studio])
-
-  useEffect(() => {
-    if (!nav || !boards) return
-    const rows = boardNav(boards, selected, Date.now())
-    void nav.set(rows).catch((error: unknown) => console.warn('[canvas] The sidebar refused the boards.', error))
-  }, [boards, nav, selected])
 
   const onGone = useCallback(() => void refresh(), [refresh])
 
