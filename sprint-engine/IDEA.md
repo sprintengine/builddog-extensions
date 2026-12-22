@@ -17,7 +17,7 @@ brief for an agent that works on the extension.
 - The door runs in a desktop window, a browser tab and natively on the phone, and
   every change, an agent's included, reaches every open door at once. A card
   moves by drag, or by its drawer's lane list on a touch screen, and a task
-  opens in a drawer to be read and edited. Whatever the door does to a task,
+  opens beside the list, or over it on a small screen, to be read and edited. Whatever the door does to a task,
   it does in that task's own project.
 - Agents record their own work with seven `sprint_*` MCP tools, and a skill
   tells them when to use each one.

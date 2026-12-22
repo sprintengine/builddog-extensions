@@ -62,6 +62,8 @@ export type CardModel = {
   hasAgent: boolean
   agent?: { cli: string; model?: string }
   working: boolean
+  /** Its menu offers to start an agent on it now. */
+  startable: boolean
   hasPullRequest: boolean
   pullRequest?: { icon: string; label: string }
   hasText: boolean
@@ -100,7 +102,6 @@ export type BoardModel = {
   /** The board's agent and its pick-up switch are in each viewer's view, so that a refused change can be set back. */
   settings: {
     hasCli: boolean
-    pickUpLabel: string
   }
 }
 
@@ -249,6 +250,12 @@ export function filterKnown(filter: string, state: Pick<BoardState, 'rows' | 'fe
   return filterRows(state).some((row) => row.key === filter)
 }
 
+/** Whether Start is offered: the task waits, and has no start or chat on its way, or its last start failed. */
+function startsOnPress(task: Pick<TaskRow, 'lane' | 'start' | 'launch'>): boolean {
+  if (task.lane !== 'triage' && task.lane !== 'ready') return false
+  return task.launch ? Boolean(task.launch.failed) : task.start === undefined
+}
+
 function cardOf(row: TaskRow, filters: string[], state: BoardState, featureNames: ReadonlyMap<string, string>, projectName: string | undefined, locale: string): CardModel {
   const card: CardModel = {
     id: row.id,
@@ -257,11 +264,13 @@ function cardOf(row: TaskRow, filters: string[], state: BoardState, featureNames
     in: filters,
     hasAgent: false,
     working: false,
+    startable: false,
     hasPullRequest: false,
     hasText: false,
     mockup: false,
     hasSince: false,
   }
+  card.startable = startsOnPress(row)
   const line = supportingLine(row)
   if (line) card.line = line
   if (filters.includes(EVERY)) card.project = projectName ?? folderName(row.project)
@@ -323,7 +332,7 @@ export function hiddenWords(hidden: number): string {
  * It cannot be moved, pressed to open or archived.
  */
 function moreCard(id: string, hidden: number, filter: string): CardModel {
-  return { id, task: false, title: hiddenWords(hidden), in: [filter], hasAgent: false, working: false, hasPullRequest: false, hasText: false, mockup: false, hasSince: false }
+  return { id, task: false, title: hiddenWords(hidden), in: [filter], hasAgent: false, working: false, startable: false, hasPullRequest: false, hasText: false, mockup: false, hasSince: false }
 }
 
 /** How many cards each lane holds for one filter. Halved, the model fits a board whose cards are all long. */
@@ -360,7 +369,7 @@ export function boardModel(state: BoardState, filters: Iterable<string>, caps: C
       ...more,
     ]
   }
-  const { cli, maxAgents } = state.settings
+  const { cli } = state.settings
   const projects = projectOptions(state)
   return {
     nav: boardNav(filterRows(state)),
@@ -369,7 +378,6 @@ export function boardModel(state: BoardState, filters: Iterable<string>, caps: C
     lanes,
     settings: {
       hasCli: Boolean(cli),
-      pickUpLabel: `Agents pick up ready tasks, ${maxAgents} at a time`,
     },
   }
 }
@@ -509,6 +517,7 @@ export type DetailView = {
   hasHiddenNotes: boolean
   hiddenNotes: string
   showStart: boolean
+  startable: boolean
   hasOwnAgent: boolean
   agent: { cli?: string; model?: string }
   start: StartChoice
@@ -585,6 +594,7 @@ export function detailView(
       hasHiddenNotes: hiddenNotes > 0,
       hiddenNotes: hiddenNotes > 0 ? hiddenNoteWords(hiddenNotes) : '',
       showStart: live && (task.lane === 'triage' || task.lane === 'ready'),
+      startable: live && startsOnPress(task),
       hasOwnAgent: own !== null,
       agent: shownAgent ?? {},
       start,
