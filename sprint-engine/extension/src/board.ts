@@ -62,6 +62,8 @@ export type CardModel = {
   hasAgent: boolean
   agent?: { cli: string; model?: string }
   working: boolean
+  /** Its menu offers to start an agent on it now. */
+  startable: boolean
   hasPullRequest: boolean
   pullRequest?: { icon: string; label: string }
   hasText: boolean
@@ -100,7 +102,6 @@ export type BoardModel = {
   /** The board's agent and its pick-up switch are in each viewer's view, so that a refused change can be set back. */
   settings: {
     hasCli: boolean
-    pickUpLabel: string
   }
 }
 
@@ -257,11 +258,14 @@ function cardOf(row: TaskRow, filters: string[], state: BoardState, featureNames
     in: filters,
     hasAgent: false,
     working: false,
+    startable: false,
     hasPullRequest: false,
     hasText: false,
     mockup: false,
     hasSince: false,
   }
+  // A task that already has a start, or a chat on its way, is not started twice.
+  if ((row.lane === 'triage' || row.lane === 'ready') && !row.start && (!row.launch || row.launch.failed)) card.startable = true
   const line = supportingLine(row)
   if (line) card.line = line
   if (filters.includes(EVERY)) card.project = projectName ?? folderName(row.project)
@@ -323,7 +327,7 @@ export function hiddenWords(hidden: number): string {
  * It cannot be moved, pressed to open or archived.
  */
 function moreCard(id: string, hidden: number, filter: string): CardModel {
-  return { id, task: false, title: hiddenWords(hidden), in: [filter], hasAgent: false, working: false, hasPullRequest: false, hasText: false, mockup: false, hasSince: false }
+  return { id, task: false, title: hiddenWords(hidden), in: [filter], hasAgent: false, working: false, startable: false, hasPullRequest: false, hasText: false, mockup: false, hasSince: false }
 }
 
 /** How many cards each lane holds for one filter. Halved, the model fits a board whose cards are all long. */
@@ -360,7 +364,7 @@ export function boardModel(state: BoardState, filters: Iterable<string>, caps: C
       ...more,
     ]
   }
-  const { cli, maxAgents } = state.settings
+  const { cli } = state.settings
   const projects = projectOptions(state)
   return {
     nav: boardNav(filterRows(state)),
@@ -369,7 +373,6 @@ export function boardModel(state: BoardState, filters: Iterable<string>, caps: C
     lanes,
     settings: {
       hasCli: Boolean(cli),
-      pickUpLabel: `Agents pick up ready tasks, ${maxAgents} at a time`,
     },
   }
 }

@@ -92,7 +92,7 @@ import { chatTarget } from './detail'
 import type { Engine, Guard } from './engine'
 import { OpError } from './errors'
 import type { Launcher } from './launcher'
-import { DEFAULT_SETTINGS, LANE_TITLES, LANES, type Lane as LaneId, LIMITS, type TaskRow } from './model'
+import { DEFAULT_SETTINGS, LANE_TITLES, LANES, type Lane as LaneId, LIMITS, MAX_AGENTS_LIMIT, type TaskRow } from './model'
 import type { Owner, OwnerAnswer, StartInput, TaskDetail } from './owner'
 import type { Projects } from './projects'
 import type { LimitSource } from './sources'
@@ -101,6 +101,8 @@ import type { LimitSource } from './sources'
 export const DOOR_ID = 'board'
 /** Where the row that was chosen last is kept, in the extension's own storage, so that the door opens on it. */
 export const FILTER_KEY = 'door.filter'
+/** Where the board remembers how it is drawn: as a list, or as lanes side by side. */
+export const LAYOUT_KEY = 'door.layout'
 
 /** The longest description that the edit's field takes. */
 const EDIT_MAX = 16_000
@@ -142,6 +144,12 @@ function card(): SurfaceNode {
         label: 'Actions for this task',
         visible: both(may, bind('task')),
         children: [
+          MenuItem({
+            label: 'Start',
+            visible: bind('startable'),
+            disabled: not(bind('/view/canStart')),
+            onSelect: action('task.start', { context: { id, choice: 'now' } }),
+          }),
           MenuItem({ label: 'Archive', onSelect: action('task.archive', { context: { id } }) }),
           MenuItem({ label: 'Delete…', tone: 'danger', onSelect: action('task.askDelete', { context: { id, title: bind('title') } }) }),
         ],
@@ -149,6 +157,9 @@ function card(): SurfaceNode {
     ],
   })
 }
+
+/** How many agents a person can choose to work at once. */
+const MAX_AGENTS_CHOICES = Array.from({ length: MAX_AGENTS_LIMIT }, (_, at) => at + 1)
 
 const header = Row({
   justify: 'between',
@@ -169,7 +180,7 @@ const header = Row({
           children: Input({
             label: 'Add a task',
             labelHidden: true,
-            placeholder: 'Add a task to Triage',
+            placeholder: 'Add a task',
             maxLength: LIMITS.title,
             value: bind('/view/draft'),
             // While a feature is shown, the task goes in it. While every task is shown, a project's button adds it.
@@ -195,29 +206,61 @@ const header = Row({
       ],
     }),
     Row({
-      gap: 'md',
+      gap: 'xs',
       align: 'center',
-      wrap: true,
       children: [
-        Text({ text: NO_BOARD_AGENT, muted: true, visible: not(bind('/settings/hasCli')) }),
-        AgentPicker({
-          label: 'Agent for the board’s tasks',
-          // Each viewer's own copy, as with the switch below.
-          cli: bind('/view/agent/cli'),
-          model: bind('/view/agent/model'),
-          disabled: not(may),
-          onChange: action('settings.agent'),
-        }),
-        Switch({
-          label: bind('/settings/pickUpLabel'),
-          // Each viewer's own copy, which the worker writes again when a change is refused, since a switch keeps what it was set to.
-          checked: bind('/view/pickUp'),
-          disabled: call('or', { values: [not(bind('/settings/hasCli')), not(may), not(bind('/view/canStart'))] }),
-          onChange: action('settings.pickUp'),
-        }),
+        // The same cards are drawn either way, so changing the layout keeps the person's place.
+        ...(['lanes', 'list'] as const).map((layout) =>
+          Button({
+            text: layout === 'lanes' ? 'Board' : 'List',
+            variant: 'ghost',
+            tooltip: layout === 'lanes' ? 'Show the lanes side by side' : 'Show the tasks as a list',
+            visible: not(equals(bind('/view/layout'), layout)),
+            onPress: action('view.layout', { context: { layout } }),
+          }),
+        ),
+        Button({ text: 'Agents', icon: 'agent', variant: 'ghost', onPress: call('toggle', { path: '/view/agents' }) }),
         // BuildDog refuses every action of a viewer that may only look, opening the archive too.
         IconButton({ icon: 'lifecycle-archived', label: 'Archived tasks', variant: 'ghost', visible: may, onPress: action('archive.open') }),
       ],
+    }),
+  ],
+})
+
+/**
+ * How agents work on the board, under the header once "Agents" is pressed. It
+ * is part of the page and not a dialog, because a dialog belongs to one
+ * machine, and these settings go to every machine that the board shows.
+ */
+const agentSettings = Row({
+  gap: 'md',
+  align: 'center',
+  wrap: true,
+  visible: bind('/view/agents'),
+  children: [
+    Text({ text: NO_BOARD_AGENT, muted: true, visible: not(bind('/settings/hasCli')) }),
+    AgentPicker({
+      label: 'Agent for the board’s tasks',
+      // Each viewer's own copy, as with the switch below.
+      cli: bind('/view/agent/cli'),
+      model: bind('/view/agent/model'),
+      disabled: not(may),
+      onChange: action('settings.agent'),
+    }),
+    Switch({
+      label: 'Agents pick up ready tasks',
+      // Each viewer's own copy, which the worker writes again when a change is refused, since a switch keeps what it was set to.
+      checked: bind('/view/pickUp'),
+      disabled: call('or', { values: [not(bind('/settings/hasCli')), not(may), not(bind('/view/canStart'))] }),
+      onChange: action('settings.pickUp'),
+    }),
+    Select({
+      label: 'How many agents work at once',
+      labelHidden: true,
+      options: MAX_AGENTS_CHOICES.map((most) => ({ value: String(most), label: `${most} at a time` })),
+      value: bind('/view/maxAgents'),
+      disabled: not(may),
+      onChange: action('settings.maxAgents'),
     }),
   ],
 })
@@ -226,6 +269,7 @@ const header = Row({
 // of the worker's answer, and its count follows the move.
 const board = Board({
   label: 'Tasks',
+  layout: bind('/view/layout'),
   onMove: action('board.move'),
   children: LANES.map((lane) =>
     Lane({
@@ -234,6 +278,8 @@ const board = Board({
       icon: LANE_LOOK[lane].icon,
       emptyText: LANE_LOOK[lane].emptyText,
       count: bind(`/view/counts/${lane}`),
+      // A list opens on the work that is left.
+      defaultOpen: lane !== 'done',
       children: each(`/lanes/${lane}`, 'id', card()),
     }),
   ),
@@ -248,7 +294,44 @@ const taskPane = Stack({
   gap: 'md',
   visible: equals(bind('/view/mode'), 'task'),
   children: [
-    Text({ text: task('project'), muted: true }),
+    Row({
+      justify: 'between',
+      align: 'center',
+      gap: 'sm',
+      children: [
+        Text({ text: task('project'), muted: true }),
+        Row({
+          gap: 'xs',
+          align: 'center',
+          visible: both(task('live'), not(editing), may),
+          children: [
+            Button({
+              text: 'Start',
+              icon: 'play',
+              variant: 'solid',
+              tone: 'accent',
+              visible: both(task('showStart'), equals(task('start'), 'none')),
+              disabled: not(bind('/view/canStart')),
+              onPress: action('task.start', { context: { id: taskId, choice: 'now' } }),
+            }),
+            Menu({
+              label: 'More for this task',
+              children: [
+                IconButton({ icon: 'more', label: 'More for this task', variant: 'ghost' }),
+                MenuItem({ label: 'Edit', icon: 'edit', onSelect: action('task.editStart', { context: { id: taskId } }) }),
+                MenuItem({ label: 'Archive', icon: 'lifecycle-archived', onSelect: action('task.archive', { context: { id: taskId } }) }),
+                MenuItem({
+                  label: 'Delete…',
+                  icon: 'delete',
+                  tone: 'danger',
+                  onSelect: action('task.askDelete', { context: { id: taskId, title: task('title') } }),
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    }),
     Text({ text: task('review'), weight: 'medium', visible: task('hasReview') }),
     Stack({
       gap: 'sm',
@@ -257,7 +340,7 @@ const taskPane = Stack({
         Textarea({
           label: 'What the agent should change',
           labelHidden: true,
-          placeholder: 'Tell the agent what to change, then send it back',
+          placeholder: 'Tell the agent what to change',
           rows: 3,
           maxLength: LIMITS.note,
           value: bind('/view/reply'),
@@ -265,9 +348,9 @@ const taskPane = Stack({
         Row({
           gap: 'sm',
           children: [
-            Button({ text: 'Done', variant: 'solid', tone: 'accent', onPress: action('task.done', { context: { id: taskId } }) }),
+            Button({ text: 'Approve', variant: 'solid', tone: 'accent', onPress: action('task.done', { context: { id: taskId } }) }),
             Button({
-              text: 'Send back',
+              text: 'Ask for changes',
               variant: 'outline',
               checks: required('/view/reply', 'Write what the agent should change first.'),
               disabled: not(bind('/view/canSend')),
@@ -305,14 +388,6 @@ const taskPane = Stack({
             Button({ text: 'Cancel', variant: 'ghost', onPress: action('task.editCancel', { context: { id: taskId } }) }),
           ],
         }),
-      ],
-    }),
-    Row({
-      gap: 'sm',
-      visible: both(task('live'), not(editing), may),
-      children: [
-        Button({ text: 'Edit', icon: 'edit', variant: 'outline', onPress: action('task.editStart', { context: { id: taskId } }) }),
-        Button({ text: 'Archive', icon: 'lifecycle-archived', variant: 'ghost', onPress: action('task.archive', { context: { id: taskId } }) }),
       ],
     }),
     Row({
@@ -507,8 +582,14 @@ export const boardLayout = Stack({
   gap: 'md',
   children: [
     header,
+    agentSettings,
     board,
-    Drawer({ title: bind('/view/title'), open: bind('/view/drawer'), onClose: action('drawer.close'), children: [taskPane, archivePane] }),
+    Drawer({
+      title: bind('/view/title'),
+      open: bind('/view/drawer'),
+      // The list stays in use while a task is open.
+      placement: 'beside',
+      onClose: action('drawer.close'), children: [taskPane, archivePane] }),
     Dialog({
       title: 'Delete this task?',
       open: bind('/view/confirm'),
@@ -540,6 +621,7 @@ export type BoardDoorDeps = {
 type Drawn = { kind: 'task'; id: string; edit?: { titleWas: string; bodyMark: string } } | { kind: 'archive' }
 
 type ViewEvent = SurfaceViewActionEvent<JsonObject>
+type Layout = 'list' | 'lanes'
 
 const asJson = (value: unknown): JsonObject => value as JsonObject
 const textOf = (value: Value | undefined): string => (typeof value === 'string' ? value : '')
@@ -557,6 +639,8 @@ const NO_PROJECT = 'Open a project in BuildDog first, so that the board has one 
 /** How many of the tasks that a viewer just added or moved its lanes keep drawn. */
 const KEPT = 10
 
+const isLayout = (value: unknown): value is Layout => value === 'list' || value === 'lanes'
+
 export type BoardDoor = ReturnType<typeof createBoardDoor>
 
 export function createBoardDoor(deps: BoardDoorDeps) {
@@ -566,6 +650,8 @@ export function createBoardDoor(deps: BoardDoorDeps) {
   const filters = new Map<string, string>()
   /** The row that was chosen last, which a new viewer opens on. */
   let remembered = EVERY
+  /** How the board was drawn last, which a new viewer opens with. */
+  let layout: Layout = 'list'
   const drawers = new Map<string, Drawn>()
   /** Whether the door's shared model is loaded, which every change is written to. */
   let loaded = false
@@ -770,6 +856,7 @@ export function createBoardDoor(deps: BoardDoorDeps) {
         put(viewer.id, '/view/counts', countsFor(state.rows, filterOf(viewer.id)))
         put(viewer.id, '/view/pickUp', picksUp(state.settings))
         put(viewer.id, '/view/agent', boardAgent(state.settings))
+        put(viewer.id, '/view/maxAgents', String(state.settings.maxAgents))
         await redraw(viewer.id)
       } catch (error) {
         deps.log(`Sprint Engine could not draw the board for one viewer: ${messageOf(error)}`)
@@ -1089,7 +1176,8 @@ export function createBoardDoor(deps: BoardDoorDeps) {
     },
 
     async 'task.start'(event) {
-      const choice = event.context.$event
+      // A Start button names its choice; the picker sends the one that was made.
+      const choice = event.context.choice ?? event.context.$event
       // A start at a set time begins on the next whole hour, which the owner then changes.
       const start: StartInput | undefined =
         choice === 'none'
@@ -1109,6 +1197,11 @@ export function createBoardDoor(deps: BoardDoorDeps) {
       const answer = await owner.run('task.set-start', { id: event.context.id, start })
       if (!answer.ok) await redraw(event.viewer.id, true)
       if (!done(answer, event)) return
+      // The board starts only Ready tasks, so a Start button takes a Triage task there too.
+      if (event.context.choice === 'now' && answer.result.lane === 'triage') {
+        if (!done(await owner.run('task.move', { id: answer.result.id, lane: 'ready', from: 'triage' }), event)) return
+        keepFor(event.viewer.id, answer.result.id)
+      }
       await publish()
     },
 
@@ -1208,6 +1301,16 @@ export function createBoardDoor(deps: BoardDoorDeps) {
       }
       await publish()
     },
+
+    async 'settings.maxAgents'(event) {
+      const answer = await owner.run('settings.set', { maxAgents: Number(textOf(event.context.$event)) })
+      if (!done(answer, event)) {
+        forget(event.viewer.id, '/view/maxAgents')
+        put(event.viewer.id, '/view/maxAgents', String((await engine.settings()).maxAgents))
+        return
+      }
+      await publish()
+    },
   }
 
   const viewActions: Record<string, (event: ViewEvent) => Promise<void>> = {
@@ -1221,13 +1324,24 @@ export function createBoardDoor(deps: BoardDoorDeps) {
       }
       await choose(event, filter)
     },
+    // Each viewer has its own layout, and the door opens with the one that was chosen last.
+    async 'view.layout'(event) {
+      const chosen = event.context.layout
+      if (!isLayout(chosen)) return event.edit.refuse('That is not a way to draw the board.')
+      event.view.write('/view/layout', chosen)
+      if (!mayOperate(event) || layout === chosen) return
+      layout = chosen
+      const stored = await deps.storage.set({ key: LAYOUT_KEY, value: chosen })
+      if (!stored.ok) deps.log(`Sprint Engine could not remember how the board is drawn: ${stored.message}`)
+    },
   }
 
   const door: SurfacePanel<JsonObject> = definePanel<JsonObject, JsonObject>({
     id: DOOR_ID,
     layout: boardLayout,
     async load(): Promise<JsonObject> {
-      const stored = await deps.storage.get({ key: FILTER_KEY })
+      const [stored, drawn] = await Promise.all([deps.storage.get({ key: FILTER_KEY }), deps.storage.get({ key: LAYOUT_KEY })])
+      if (drawn.ok && drawn.found && isLayout(drawn.value)) layout = drawn.value
       state = await readBoard()
       const chosen = stored.ok && stored.found && typeof stored.value === 'string' ? stored.value : EVERY
       remembered = filterKnown(chosen, state) ? chosen : EVERY
@@ -1258,6 +1372,9 @@ export function createBoardDoor(deps: BoardDoorDeps) {
         counts: countsFor(state.rows, filter),
         pickUp: picksUp(state.settings),
         agent: boardAgent(state.settings),
+        maxAgents: String(state.settings.maxAgents),
+        layout,
+        agents: false,
         drawer: false,
         mode: 'task',
         title: 'Sprint Engine',

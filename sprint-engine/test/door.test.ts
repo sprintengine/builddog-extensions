@@ -530,7 +530,7 @@ test('a task’s detail loads into the viewer’s own view, and stays out of the
   assert.equal(one.read('/view/note'), undefined)
 
   // Editing starts from the task's own text and saves what the person changed.
-  await one.press({ type: 'Button', text: 'Edit' })
+  await one.choose({ type: 'IconButton', label: 'More for this task' }, 'Edit')
   await drawn(one)
   assert.deepEqual(one.read('/view/edit'), { title: 'A', body: '# Plan\n\nDo it well.' })
   await one.type({ label: 'Title' }, 'A, renamed', { replace: true })
@@ -550,7 +550,7 @@ test('a task in review is answered from its drawer, and a task is deleted from i
   const viewer = await open()
   await viewer.press({ type: 'BoardCard', label: 'A' })
   await drawn(viewer)
-  await viewer.press({ type: 'Button', text: 'Done' })
+  await viewer.press({ type: 'Button', text: 'Approve' })
   await drawn(viewer)
   assert.equal((await engine.get('t1')).lane, 'done')
   assert.deepEqual(cardsIn(viewer, 'done'), ['A'])
@@ -742,8 +742,8 @@ test('a press that is sent twice is done once, and the second is refused with a 
   await viewer.type({ label: 'A note' }, 'Only once.')
   await viewer.press({ type: 'Button', text: 'Add the note' })
   await viewer.press({ type: 'Button', text: 'Add the note' })
-  await viewer.press({ type: 'Button', text: 'Done' })
-  await viewer.press({ type: 'Button', text: 'Done' })
+  await viewer.press({ type: 'Button', text: 'Approve' })
+  await viewer.press({ type: 'Button', text: 'Approve' })
   await viewer.release()
   await drawn(viewer)
   const task = await engine.get('t1')
@@ -802,6 +802,7 @@ test('a press whose operation throws can be pressed again, and a move checks aga
 test('a refused change of the board’s settings sets the switch and the picker back', async () => {
   const { engine, open, drawn } = await board()
   const viewer = await open()
+  await viewer.press({ type: 'Button', text: 'Agents' })
   const picker = { type: 'AgentPicker', label: 'Agent for the board’s tasks' }
   assert.equal(viewer.find({ type: 'Switch' })?.props.checked, false)
   assert.equal(viewer.find(picker)?.props.cli, 'claude-code')
@@ -828,6 +829,7 @@ test('a refused change of the board’s settings sets the switch and the picker 
 test('choosing another CLI without a model clears the model of the old one', async () => {
   const { engine, open, drawn } = await board()
   const viewer = await open()
+  await viewer.press({ type: 'Button', text: 'Agents' })
   const picker = { type: 'AgentPicker', label: 'Agent for the board’s tasks' }
   await engine.setSettings({ cli: 'claude-code', model: 'opus' })
   await viewer.pick(picker, { cli: 'codex' })
@@ -893,7 +895,9 @@ test('a viewer that may only look is shown no control that changes the board', a
   assert.equal(looking.find({ type: 'Input', label: 'Add a task' }), null)
   assert.ok(owning.find({ type: 'Input', label: 'Add a task' }))
   assert.equal(looking.find({ type: 'BoardCard', label: 'A' })?.props.draggable, false)
-  assert.equal(looking.find({ type: 'Switch' })?.props.disabled, true)
+  // Opening the settings changes only its own window, so it may; every control in them is disabled.
+  await looking.press({ type: 'Button', text: 'Agents' })
+  for (const type of ['Switch', 'AgentPicker', 'Select']) assert.equal(looking.find({ type })?.props.disabled, true)
   assert.equal(looking.find({ type: 'IconButton', label: 'Archived tasks' }), null)
   assert.ok(owning.find({ type: 'IconButton', label: 'Archived tasks' }))
   await assert.rejects(looking.move({ type: 'BoardCard', label: 'A' }, { toLaneId: 'ready', index: 0 }))
@@ -922,6 +926,7 @@ test('a viewer without the rights to chats cannot start an agent, or stop or mes
   await drawn(tablet)
   assert.equal(tablet.read('/view/canOperate'), true)
   assert.equal(tablet.read('/view/canStart'), false)
+  await tablet.press({ type: 'Button', text: 'Agents' })
   assert.equal(tablet.find({ type: 'Switch' })?.props.disabled, true)
 
   // A task moved into Ready would be started by the board.
@@ -986,12 +991,12 @@ test('a viewer’s view stays within 32 KiB with every field at its longest', as
   assert.equal(viewer.read('/view/task/hasHiddenNotes'), true)
 
   // A body too long to edit is refused with a sentence; one that fits is edited, and the view still fits.
-  await viewer.press({ type: 'Button', text: 'Edit' })
+  await viewer.choose({ type: 'IconButton', label: 'More for this task' }, 'Edit')
   await drawn(viewer)
   assert.match(viewer.refusals.at(-1)?.sentence ?? '', /too long to edit on the board/)
   await engine.edit('t1', { body: long(7_000) }, owner)
   await drawn(viewer)
-  await viewer.press({ type: 'Button', text: 'Edit' })
+  await viewer.choose({ type: 'IconButton', label: 'More for this task' }, 'Edit')
   await drawn(viewer)
   assert.equal(viewer.read('/view/editing'), true)
   assert.ok(size() < 32 * 1024, `${size()} bytes while editing`)
@@ -1044,4 +1049,56 @@ test('a stored task or feature that names no project is left out, said once, and
   } finally {
     console.warn = warn
   }
+})
+
+test('the board opens as a list, and the layout that was chosen last is remembered', async () => {
+  const { engine, owner, open, drawn } = await board()
+  await engine.add(ROOT, { title: 'A' }, owner)
+  const one = await open()
+  const two = await open()
+  assert.equal(one.find({ type: 'Board' })?.props.layout, 'list')
+  await one.press({ type: 'Button', text: 'Board' })
+  await drawn(one, two)
+  assert.equal(one.find({ type: 'Board' })?.props.layout, 'lanes')
+  // Another window keeps its own, and a new one opens with the one that was chosen last.
+  assert.equal(two.find({ type: 'Board' })?.props.layout, 'list')
+  const three = await open()
+  assert.equal(three.find({ type: 'Board' })?.props.layout, 'lanes')
+  assert.deepEqual(cardsIn(three, 'triage'), ['A'])
+  clean(one, two, three)
+})
+
+test('a task is started from its row and from its pane, once', async () => {
+  const { engine, owner, open, drawn, settled } = await board()
+  await engine.add(ROOT, { title: 'From the row' }, owner)
+  await engine.add(ROOT, { title: 'From the pane' }, owner)
+  const viewer = await open()
+  await viewer.choose({ type: 'BoardCard', label: 'From the row' }, 'Start')
+  await settled()
+  await drawn(viewer)
+  assert.equal((await engine.get('t1')).holder?.ownChat, true)
+  // An agent works on it now, so its menu no longer offers to start one.
+  await assert.rejects(viewer.choose({ type: 'BoardCard', label: 'From the row' }, 'Start'))
+
+  await viewer.press({ type: 'BoardCard', label: 'From the pane' })
+  await drawn(viewer)
+  await viewer.press({ type: 'Button', text: 'Start' })
+  await settled()
+  await drawn(viewer)
+  assert.equal((await engine.get('t2')).holder?.ownChat, true)
+  assert.equal(viewer.find({ type: 'Button', text: 'Start' }), null)
+  clean(viewer)
+})
+
+test('how many agents work at once is chosen on the board', async () => {
+  const { engine, open, drawn } = await board()
+  const viewer = await open()
+  await viewer.press({ type: 'Button', text: 'Agents' })
+  const most = { type: 'Select', label: 'How many agents work at once' }
+  assert.equal(viewer.find(most)?.props.value, '3')
+  await viewer.select(most, '5')
+  await drawn(viewer)
+  assert.equal((await engine.settings()).maxAgents, 5)
+  assert.equal(viewer.find(most)?.props.value, '5')
+  clean(viewer)
 })
