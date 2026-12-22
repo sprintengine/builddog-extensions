@@ -39,6 +39,12 @@ A feature is a named group of tasks within one project. Two projects may each
 have a feature of the same name. The board counts each project's and each
 feature's tasks in every lane, and draws their progress.
 
+Press a feature in the sidebar to see its tasks. **Search** narrows the tasks of
+the row that you chose to those whose titles hold what you type. When two or
+more of the tasks that a feature shows have not started, a button starts them
+all, such as "Start 4 tasks". It starts only what the search shows, and no more
+of them work at once than the board allows. The rest wait in Ready.
+
 ## How agents record their work
 
 The extension gives every agent in BuildDog seven tools, and a skill that
@@ -359,8 +365,9 @@ sentence.
   Done starts folded. "Board" draws the same tasks as lanes side by side, and
   "List" goes back. Each window has its own choice, and the door opens with
   the one that was made last.
-- The bar along the top has a field that adds a task to Triage, "Agents", and
-  a button that lists the archived tasks. "Agents" shows the board's agent,
+- The bar along the top has a field that adds a task to Triage, a search,
+  and a button that lists the archived tasks. "Agents", under it, opens to show
+  the board's agent,
   the switch that lets agents pick up Ready tasks, and how many may work at
   once. A task added
   while a feature is shown goes in that feature. While every task is shown, a

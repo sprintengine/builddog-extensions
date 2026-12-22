@@ -36,6 +36,7 @@ import {
   bind,
   Button,
   call,
+  Collapsible,
   DateTimeInput,
   Dialog,
   Drawer,
@@ -66,6 +67,7 @@ import {
 } from '@builddog/extension-sdk/surfaces'
 
 import {
+  agentWords,
   archivedView,
   boardAgent,
   type BoardState,
@@ -86,6 +88,9 @@ import {
   projectOfFilter,
   projectOfKey,
   projectOptions,
+  searchFilter,
+  startableFor,
+  startAllWords,
 } from './board'
 import { LANE_LOOK, pullRequestNumber } from './cards'
 import { chatTarget } from './detail'
@@ -106,6 +111,9 @@ export const LAYOUT_KEY = 'door.layout'
 
 /** The longest description that the edit's field takes. */
 const EDIT_MAX = 16_000
+
+/** The longest text that the search takes. */
+const SEARCH_MAX = 80
 
 type Value = JsonObject[string]
 type Event = SurfaceActionEvent<JsonObject>
@@ -128,14 +136,14 @@ function card(): SurfaceNode {
     title: bind('title'),
     description: bind('line'),
     draggable: both(may, bind('task')),
-    visible: call('includes', { list: bind('in'), value: bind('/view/filter') }),
+    visible: call('includes', { list: bind('in'), value: bind('/view/shown') }),
     selected: equals(id, bind('/view/open')),
     onPress: action('task.open', { context: { id } }),
     children: [
       AgentIcon({ cli: bind('agent/cli'), model: bind('agent/model'), visible: bind('hasAgent') }),
       Icon({ name: 'lifecycle-in-progress', tone: 'accent', label: 'An agent is working on it now', visible: bind('working') }),
       Icon({ name: bind('pullRequest/icon'), label: bind('pullRequest/label'), visible: bind('hasPullRequest') }),
-      Text({ text: bind('text'), visible: bind('hasText') }),
+      Text({ text: bind('text'), visible: both(bind('hasText'), not(equals(bind('names'), bind('/view/filter')))) }),
       // While every project is shown, a card says which one it belongs to. Only then does the model hold the name.
       Text({ text: bind('project'), muted: true, visible: equals(bind('/view/filter'), EVERY) }),
       Icon({ name: 'mockup', label: 'It links to a mock-up', visible: bind('mockup') }),
@@ -209,6 +217,24 @@ const header = Row({
       gap: 'xs',
       align: 'center',
       children: [
+        // It looks through the row that is chosen, as the person types.
+        Input({
+          label: 'Search these tasks',
+          labelHidden: true,
+          type: 'search',
+          visible: may,
+          placeholder: 'Search',
+          maxLength: SEARCH_MAX,
+          value: bind('/view/search'),
+          onChange: action('view.search'),
+        }),
+        Button({
+          text: bind('/view/startAll'),
+          variant: 'outline',
+          visible: both(may, filled('/view/startAll')),
+          disabled: not(bind('/view/canStart')),
+          onPress: action('tasks.start'),
+        }),
         // The same cards are drawn either way, so changing the layout keeps the person's place.
         ...(['lanes', 'list'] as const).map((layout) =>
           Button({
@@ -219,7 +245,6 @@ const header = Row({
             onPress: action('view.layout', { context: { layout } }),
           }),
         ),
-        Button({ text: 'Agents', icon: 'agent', variant: 'ghost', onPress: call('toggle', { path: '/view/agents' }) }),
         // BuildDog refuses every action of a viewer that may only look, opening the archive too.
         IconButton({ icon: 'lifecycle-archived', label: 'Archived tasks', variant: 'ghost', visible: may, onPress: action('archive.open') }),
       ],
@@ -228,15 +253,20 @@ const header = Row({
 })
 
 /**
- * How agents work on the board, under the header once "Agents" is pressed. It
- * is part of the page and not a dialog, because a dialog belongs to one
- * machine, and these settings go to every machine that the board shows.
+ * How agents work on the board, under the header, in a group that opens
+ * when it is pressed. It is part of the page and not a dialog, because a dialog
+ * belongs to one machine, and these settings go to every machine that the board
+ * shows. The controls are in the page while the group is closed too: a change
+ * reaches only the machines whose page holds the control, and one that joined
+ * after the group was opened would miss it.
  */
-const agentSettings = Row({
+const agentSettings = Collapsible({
+  title: 'Agents',
+  description: bind('/view/agentWords'),
+  children: Row({
   gap: 'md',
   align: 'center',
   wrap: true,
-  visible: bind('/view/agents'),
   children: [
     Text({ text: NO_BOARD_AGENT, muted: true, visible: not(bind('/settings/hasCli')) }),
     AgentPicker({
@@ -263,6 +293,7 @@ const agentSettings = Row({
       onChange: action('settings.maxAgents'),
     }),
   ],
+}),
 })
 
 // A lane's cards are its template alone, so that BuildDog draws a move ahead
@@ -648,6 +679,8 @@ export function createBoardDoor(deps: BoardDoorDeps) {
 
   /** Each viewer's filter. A viewer that has not pressed a row shows the one that the door opened on. */
   const filters = new Map<string, string>()
+  /** What each viewer searches for in its row; a viewer that searches for nothing has none. */
+  const searches = new Map<string, string>()
   /** The row that was chosen last, which a new viewer opens on. */
   let remembered = EVERY
   /** How the board was drawn last, which a new viewer opens with. */
@@ -703,7 +736,7 @@ export function createBoardDoor(deps: BoardDoorDeps) {
       const drawn = drawers.get(viewer.id)
       const ids = [...(kept.get(viewer.id) ?? []), ...(drawn?.kind === 'task' ? [drawn.id] : [])]
       if (ids.length === 0) continue
-      const filter = filterOf(viewer.id)
+      const filter = shownBy(viewer.id)
       const set = keep.get(filter) ?? new Set<string>()
       for (const id of ids) set.add(id)
       keep.set(filter, set)
@@ -728,8 +761,13 @@ export function createBoardDoor(deps: BoardDoorDeps) {
   }
 
   const filterOf = (viewerId: string): string => filters.get(viewerId) ?? remembered
+  /** The filter whose cards a viewer draws: its row, or its search in that row. */
+  const shownBy = (viewerId: string): string => {
+    const text = searches.get(viewerId)
+    return text ? searchFilter(filterOf(viewerId), text) : filterOf(viewerId)
+  }
   /** The filters that the shared model holds cards for: every viewer's, and the one that a new viewer opens on. */
-  const wanted = (): string[] => [remembered, ...door.viewers().map((viewer) => filterOf(viewer.id))]
+  const wanted = (): string[] => [remembered, ...door.viewers().map((viewer) => shownBy(viewer.id))]
   /** The key of the project that a new task or feature goes in, when the viewer has chosen none: the first project. */
   const firstProject = (): string => projectOptions(state)[0]?.value ?? ''
   const mayOperate = (event: Event | ViewEvent): boolean =>
@@ -757,13 +795,22 @@ export function createBoardDoor(deps: BoardDoorDeps) {
     told.get(viewerId)?.delete(path)
   }
 
-  /** Shows a filter in a viewer: its lanes, and its row selected in the sidebar. The model holds the filter's cards already. */
+  /** Shows a viewer the cards of its row, or of its search in that row, with what the board counts for them. The model holds the cards already. */
+  const showCards = (viewerId: string): void => {
+    const shown = shownBy(viewerId)
+    put(viewerId, '/view/shown', shown)
+    put(viewerId, '/view/counts', countsFor(state.rows, shown))
+    put(viewerId, '/view/startAll', startAllWords(state.rows, shown))
+  }
+
+  /** Shows a row of the sidebar in a viewer, without the search that it had in another row. The model holds the row's cards already. */
   const showFilter = (viewerId: string, filter: string): void => {
     if (!present(viewerId)) return
     const view = door.view(viewerId)
     view.write('/view/filter', filter)
     view.write('/view/nav/selected', filter)
-    put(viewerId, '/view/counts', countsFor(state.rows, filter))
+    view.write('/view/search', '')
+    showCards(viewerId)
   }
 
   const showDetail = (viewerId: string, detail: TaskDetail, drawn: Extract<Drawn, { kind: 'task' }>): void => {
@@ -828,7 +875,7 @@ export function createBoardDoor(deps: BoardDoorDeps) {
     if (!loaded) return
     // What belonged to viewers that have gone is dropped first, so that the board is read without them.
     const live = new Set(door.viewers().map((viewer) => viewer.id))
-    for (const map of [filters, drawers, told, kept]) for (const id of [...map.keys()]) if (!live.has(id)) map.delete(id)
+    for (const map of [filters, searches, drawers, told, kept]) for (const id of [...map.keys()]) if (!live.has(id)) map.delete(id)
     if (live.size === 0 && door.forget(null)) {
       // Nobody views the door, so its model is let go, and loads afresh when a viewer comes back.
       loaded = false
@@ -841,6 +888,7 @@ export function createBoardDoor(deps: BoardDoorDeps) {
     for (const [viewerId, filter] of filters) {
       if (filterKnown(filter, state)) continue
       filters.set(viewerId, EVERY)
+      searches.delete(viewerId)
       gone.add(viewerId)
     }
     try {
@@ -853,10 +901,11 @@ export function createBoardDoor(deps: BoardDoorDeps) {
       if (!present(viewer.id)) continue
       try {
         if (gone.has(viewer.id)) showFilter(viewer.id, EVERY)
-        put(viewer.id, '/view/counts', countsFor(state.rows, filterOf(viewer.id)))
+        else showCards(viewer.id)
         put(viewer.id, '/view/pickUp', picksUp(state.settings))
         put(viewer.id, '/view/agent', boardAgent(state.settings))
         put(viewer.id, '/view/maxAgents', String(state.settings.maxAgents))
+        put(viewer.id, '/view/agentWords', agentWords(state.settings))
         await redraw(viewer.id)
       } catch (error) {
         deps.log(`Sprint Engine could not draw the board for one viewer: ${messageOf(error)}`)
@@ -891,6 +940,7 @@ export function createBoardDoor(deps: BoardDoorDeps) {
   const choose = async (event: Event | ViewEvent, filter: string): Promise<void> => {
     for (const viewer of door.viewers()) if (!filters.has(viewer.id)) filters.set(viewer.id, remembered)
     filters.set(event.viewer.id, filter)
+    searches.delete(event.viewer.id)
     // The model takes the filter's cards before the viewer shows it.
     await publish()
     showFilter(event.viewer.id, filter)
@@ -970,7 +1020,7 @@ export function createBoardDoor(deps: BoardDoorDeps) {
     if (lane === 'done') return {}
     // The card that says how many tasks a cut lane hides is always its last, so a drop before it is a drop below the last task.
     if (typeof beforeCardId === 'string' && beforeCardId !== id && !beforeCardId.startsWith('more:')) return { before: beforeCardId }
-    const filter = filterOf(event.viewer.id)
+    const filter = shownBy(event.viewer.id)
     const cards = (event.model.read(`/lanes/${lane}`) ?? []) as unknown as CardModel[]
     const drawn = cards.filter((card) => card.task && card.id !== id && card.in.includes(filter))
     const last = drawn.at(-1)
@@ -990,6 +1040,17 @@ export function createBoardDoor(deps: BoardDoorDeps) {
   }
 
   // --- The actions --------------------------------------------------------------
+
+  /** Starts a task as soon as an agent is free; false when it was refused. */
+  const startNow = async (event: Event, id: Value | undefined): Promise<boolean> => {
+    const answer = await owner.run('task.set-start', { id, start: { kind: 'now' } })
+    if (!done(answer, event)) return false
+    // The board starts only Ready tasks, so Start takes a Triage task there too.
+    if (answer.result.lane !== 'triage') return true
+    if (!done(await owner.run('task.move', { id: answer.result.id, lane: 'ready', from: 'triage' }), event)) return false
+    keepFor(event.viewer.id, answer.result.id)
+    return true
+  }
 
   const actions: Record<string, (event: Event) => Promise<void>> = {
     async 'nav.create'(event) {
@@ -1194,14 +1255,31 @@ export function createBoardDoor(deps: BoardDoorDeps) {
         await redraw(event.viewer.id, true)
         return
       }
+      if (event.context.choice === 'now') {
+        if (await startNow(event, event.context.id)) await publish()
+        else await redraw(event.viewer.id, true)
+        return
+      }
       const answer = await owner.run('task.set-start', { id: event.context.id, start })
       if (!answer.ok) await redraw(event.viewer.id, true)
       if (!done(answer, event)) return
-      // The board starts only Ready tasks, so a Start button takes a Triage task there too.
-      if (event.context.choice === 'now' && answer.result.lane === 'triage') {
-        if (!done(await owner.run('task.move', { id: answer.result.id, lane: 'ready', from: 'triage' }), event)) return
-        keepFor(event.viewer.id, answer.result.id)
-      }
+      await publish()
+    },
+
+    // A search is the viewer's own, and the door does not open on it next time. It is not a view action, because the
+    // shared model has to take the cards that match, which a viewer that may only look cannot make it do.
+    async 'view.search'(event) {
+      const text = textOf(event.context.$event).trim().slice(0, SEARCH_MAX)
+      if (text) searches.set(event.viewer.id, text)
+      else searches.delete(event.viewer.id)
+      // The publish puts the cards that match in the model, and then shows them.
+      await publish()
+    },
+
+    // Every task that the viewer's row or search shows, and that has not started. The board starts as many at once as it may.
+    async 'tasks.start'(event) {
+      if (refusedCreate(event)) return
+      for (const row of startableFor(state.rows, shownBy(event.viewer.id))) if (!(await startNow(event, row.id))) break
       await publish()
     },
 
@@ -1368,14 +1446,17 @@ export function createBoardDoor(deps: BoardDoorDeps) {
         canStart: invoker.clientId === 'owner' || invoker.grants.includes('conversation:create'),
         canSend: invoker.clientId === 'owner' || invoker.grants.includes('conversation:operate'),
         filter,
+        shown: filter,
+        search: '',
+        startAll: startAllWords(state.rows, filter),
         // The sidebar shows the row that the door opened on as chosen.
         nav: { selected: filter },
         counts: countsFor(state.rows, filter),
         pickUp: picksUp(state.settings),
         agent: boardAgent(state.settings),
         maxAgents: String(state.settings.maxAgents),
+        agentWords: agentWords(state.settings),
         layout,
-        agents: false,
         drawer: false,
         mode: 'task',
         title: 'Sprint Engine',

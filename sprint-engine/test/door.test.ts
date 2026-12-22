@@ -802,7 +802,7 @@ test('a press whose operation throws can be pressed again, and a move checks aga
 test('a refused change of the board’s settings sets the switch and the picker back', async () => {
   const { engine, open, drawn } = await board()
   const viewer = await open()
-  await viewer.press({ type: 'Button', text: 'Agents' })
+  await viewer.toggle({ type: 'Collapsible' })
   const picker = { type: 'AgentPicker', label: 'Agent for the board’s tasks' }
   assert.equal(viewer.find({ type: 'Switch' })?.props.checked, false)
   assert.equal(viewer.find(picker)?.props.cli, 'claude-code')
@@ -829,7 +829,7 @@ test('a refused change of the board’s settings sets the switch and the picker 
 test('choosing another CLI without a model clears the model of the old one', async () => {
   const { engine, open, drawn } = await board()
   const viewer = await open()
-  await viewer.press({ type: 'Button', text: 'Agents' })
+  await viewer.toggle({ type: 'Collapsible' })
   const picker = { type: 'AgentPicker', label: 'Agent for the board’s tasks' }
   await engine.setSettings({ cli: 'claude-code', model: 'opus' })
   await viewer.pick(picker, { cli: 'codex' })
@@ -894,9 +894,12 @@ test('a viewer that may only look is shown no control that changes the board', a
   assert.equal(owning.read('/view/canOperate'), true)
   assert.equal(looking.find({ type: 'Input', label: 'Add a task' }), null)
   assert.ok(owning.find({ type: 'Input', label: 'Add a task' }))
+  // A search needs the shared model to take the cards that match.
+  assert.equal(looking.find({ type: 'Input', label: 'Search these tasks' }), null)
+  assert.ok(owning.find({ type: 'Input', label: 'Search these tasks' }))
   assert.equal(looking.find({ type: 'BoardCard', label: 'A' })?.props.draggable, false)
   // Opening the settings changes only its own window, so it may; every control in them is disabled.
-  await looking.press({ type: 'Button', text: 'Agents' })
+  await looking.toggle({ type: 'Collapsible' })
   for (const type of ['Switch', 'AgentPicker', 'Select']) assert.equal(looking.find({ type })?.props.disabled, true)
   assert.equal(looking.find({ type: 'IconButton', label: 'Archived tasks' }), null)
   assert.ok(owning.find({ type: 'IconButton', label: 'Archived tasks' }))
@@ -926,7 +929,7 @@ test('a viewer without the rights to chats cannot start an agent, or stop or mes
   await drawn(tablet)
   assert.equal(tablet.read('/view/canOperate'), true)
   assert.equal(tablet.read('/view/canStart'), false)
-  await tablet.press({ type: 'Button', text: 'Agents' })
+  await tablet.toggle({ type: 'Collapsible' })
   assert.equal(tablet.find({ type: 'Switch' })?.props.disabled, true)
   // More places at once would start agents too.
   assert.equal(tablet.find({ type: 'Select', label: 'How many agents work at once' })?.props.disabled, true)
@@ -1092,15 +1095,26 @@ test('a task is started from its row and from its pane, once', async () => {
   clean(viewer)
 })
 
+test('the settings for agents are in the page before their group is opened, so that every joined machine holds them', async () => {
+  const { open } = await board()
+  const viewer = await open()
+  // What the group holds is not drawn yet, but the page that every machine sends has it.
+  assert.equal(viewer.find({ type: 'Switch' }), null)
+  const page = JSON.stringify(viewer.tree())
+  for (const label of ['Agent for the board’s tasks', 'Agents pick up ready tasks', 'How many agents work at once']) assert.ok(page.includes(label), label)
+  clean(viewer)
+})
+
 test('how many agents work at once is chosen on the board', async () => {
   const { engine, open, drawn } = await board()
   const viewer = await open()
-  await viewer.press({ type: 'Button', text: 'Agents' })
+  await viewer.toggle({ type: 'Collapsible' })
   const most = { type: 'Select', label: 'How many agents work at once' }
   assert.equal(viewer.find(most)?.props.value, '3')
   await viewer.select(most, '5')
   await drawn(viewer)
   assert.equal((await engine.settings()).maxAgents, 5)
+  assert.match(String(viewer.read('/view/agentWords')), /5 at a time$/)
   assert.equal(viewer.find(most)?.props.value, '5')
   clean(viewer)
 })
@@ -1123,4 +1137,91 @@ test('Start tries again on a task whose last start failed', async () => {
   assert.equal((await engine.get('t1')).lane, 'in_progress')
   assert.equal((await engine.get('t1')).holder?.ownChat, true)
   clean(viewer)
+})
+
+test('a search narrows the row that is chosen, for its viewer alone, until another row is chosen', async () => {
+  const { engine, owner, open, drawn } = await board()
+  const feature = await engine.addFeature(ROOT, 'Sign in', '')
+  await engine.add(ROOT, { title: 'Fix the Login page', feature: feature.id }, owner)
+  await engine.add(ROOT, { title: 'Send an email', feature: feature.id }, owner)
+  await engine.add(SITE, { title: 'Login on the site' }, owner)
+  const one = await open()
+  const two = await open()
+  assert.ok(one.find({ type: 'Text', text: 'Sign in' }), 'a Triage card names its feature among every task')
+  const field = { type: 'Input', label: 'Search these tasks' }
+
+  await one.type(field, 'login')
+  await drawn(one, two)
+  assert.deepEqual(cardsIn(one, 'triage'), ['Fix the Login page', 'Login on the site'])
+  assert.equal(one.read('/view/counts/triage'), 2)
+  assert.deepEqual(cardsIn(two, 'triage'), ['Fix the Login page', 'Send an email', 'Login on the site'])
+  // The row stays chosen, which keeps the machines of a joined board on it, and a card still names its project.
+  assert.equal(one.nav()?.selected, '*')
+  assert.ok(one.find({ type: 'Text', text: 'site' }))
+
+  // A task that is renamed leaves the search.
+  await engine.edit('t3', { title: 'Something else' }, owner)
+  await drawn(one)
+  assert.deepEqual(cardsIn(one, 'triage'), ['Fix the Login page'])
+
+  await one.selectNavRow(featureFilter(feature.id))
+  await drawn(one)
+  assert.equal(one.valueOf(field), '')
+  // The other window still shows every task, and this one does not repeat the name of the feature that it shows.
+  assert.equal(one.find({ type: 'Text', text: 'Sign in' }), null)
+  assert.ok(two.find({ type: 'Text', text: 'Sign in' }))
+  assert.deepEqual(cardsIn(one, 'triage'), ['Fix the Login page', 'Send an email'])
+  await one.type(field, 'email')
+  await drawn(one)
+  assert.deepEqual(cardsIn(one, 'triage'), ['Send an email'])
+  await one.type(field, '', { replace: true })
+  await drawn(one)
+  assert.deepEqual(cardsIn(one, 'triage'), ['Fix the Login page', 'Send an email'])
+  clean(one, two)
+})
+
+test('the waiting tasks of a feature start with one press, and a search says which of them', async () => {
+  const { engine, owner, open, drawn, settled } = await board()
+  const feature = await engine.addFeature(ROOT, 'Sign in', '')
+  for (const title of ['Login page', 'Login email', 'Logout']) await engine.add(ROOT, { title, feature: feature.id }, owner)
+  await engine.add(ROOT, { title: 'Elsewhere' }, owner)
+  await engine.setSettings({ maxAgents: 1 })
+  const viewer = await open()
+  // Every project's tasks are never started together.
+  assert.equal(viewer.find({ type: 'Button', text: 'Start 4 tasks' }), null)
+  await viewer.selectNavRow(featureFilter(feature.id))
+  await drawn(viewer)
+  assert.ok(viewer.find({ type: 'Button', text: 'Start 3 tasks' }))
+  await viewer.type({ type: 'Input', label: 'Search these tasks' }, 'login')
+  await drawn(viewer)
+  await viewer.press({ type: 'Button', text: 'Start 2 tasks' })
+  await settled()
+  await drawn(viewer)
+  // One agent works at a time, so the second task waits in Ready for its place.
+  assert.equal((await engine.get('t1')).lane, 'in_progress')
+  assert.equal((await engine.get('t2')).lane, 'ready')
+  assert.ok((await engine.get('t2')).start)
+  assert.equal((await engine.get('t3')).lane, 'triage')
+  assert.equal((await engine.get('t4')).lane, 'triage')
+  assert.equal(viewer.read('/view/startAll'), '')
+  clean(viewer)
+})
+
+test('a window without the right to create chats cannot start a feature’s tasks', async () => {
+  const { engine, owner, fake, drawn, worker } = await board()
+  const feature = await engine.addFeature(ROOT, 'Sign in', '')
+  for (const title of ['One', 'Two']) await engine.add(ROOT, { title, feature: feature.id }, owner)
+  const tablet = await openSurface(fake, {
+    panelId: 'board',
+    invoker: { clientId: 'tablet', deviceName: 'Tablet', grants: ['extension:read', 'extension:operate'] },
+  })
+  await tablet.selectNavRow(featureFilter(feature.id))
+  await drawn(tablet)
+  assert.equal(tablet.find({ type: 'Button', text: 'Start 2 tasks' })?.props.disabled, true)
+  worker.door?.door.view(tablet.viewerId).write('/view/canStart', true)
+  await tablet.settled()
+  await tablet.press({ type: 'Button', text: 'Start 2 tasks' })
+  await drawn(tablet)
+  assert.match(tablet.refusals.at(-1)?.sentence ?? '', /needs the right to create chats/)
+  assert.equal((await engine.get('t1')).lane, 'triage')
 })
