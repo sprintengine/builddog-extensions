@@ -220,6 +220,7 @@ const header = Row({
           label: 'Search these tasks',
           labelHidden: true,
           type: 'search',
+          visible: may,
           placeholder: 'Search',
           maxLength: SEARCH_MAX,
           value: bind('/view/search'),
@@ -1257,6 +1258,16 @@ export function createBoardDoor(deps: BoardDoorDeps) {
       await publish()
     },
 
+    // A search is the viewer's own, and the door does not open on it next time. It is not a view action, because the
+    // shared model has to take the cards that match, which a viewer that may only look cannot make it do.
+    async 'view.search'(event) {
+      const text = textOf(event.context.$event).trim().slice(0, SEARCH_MAX)
+      if (text) searches.set(event.viewer.id, text)
+      else searches.delete(event.viewer.id)
+      // The publish puts the cards that match in the model, and then shows them.
+      await publish()
+    },
+
     // Every task that the viewer's row or search shows, and that has not started. The board starts as many at once as it may.
     async 'tasks.start'(event) {
       if (refusedCreate(event)) return
@@ -1383,14 +1394,6 @@ export function createBoardDoor(deps: BoardDoorDeps) {
         return event.edit.refuse('That is no longer on the board.')
       }
       await choose(event, filter)
-    },
-    // A search is the viewer's own, and the door does not open on it next time.
-    async 'view.search'(event) {
-      const text = textOf(event.context.$event).trim().slice(0, SEARCH_MAX)
-      if (text) searches.set(event.viewer.id, text)
-      else searches.delete(event.viewer.id)
-      // The publish puts the cards that match in the model, and then shows them.
-      await publish()
     },
     // Each viewer has its own layout, and the door opens with the one that was chosen last.
     async 'view.layout'(event) {

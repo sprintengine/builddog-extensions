@@ -894,6 +894,9 @@ test('a viewer that may only look is shown no control that changes the board', a
   assert.equal(owning.read('/view/canOperate'), true)
   assert.equal(looking.find({ type: 'Input', label: 'Add a task' }), null)
   assert.ok(owning.find({ type: 'Input', label: 'Add a task' }))
+  // A search needs the shared model to take the cards that match.
+  assert.equal(looking.find({ type: 'Input', label: 'Search these tasks' }), null)
+  assert.ok(owning.find({ type: 'Input', label: 'Search these tasks' }))
   assert.equal(looking.find({ type: 'BoardCard', label: 'A' })?.props.draggable, false)
   // Opening the settings changes only its own window, so it may; every control in them is disabled.
   await looking.press({ type: 'Button', text: 'Agents' })
