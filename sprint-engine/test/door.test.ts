@@ -1124,3 +1124,86 @@ test('Start tries again on a task whose last start failed', async () => {
   assert.equal((await engine.get('t1')).holder?.ownChat, true)
   clean(viewer)
 })
+
+test('a search narrows the row that is chosen, for its viewer alone, until another row is chosen', async () => {
+  const { engine, owner, open, drawn } = await board()
+  const feature = await engine.addFeature(ROOT, 'Sign in', '')
+  await engine.add(ROOT, { title: 'Fix the Login page', feature: feature.id }, owner)
+  await engine.add(ROOT, { title: 'Send an email', feature: feature.id }, owner)
+  await engine.add(SITE, { title: 'Login on the site' }, owner)
+  const one = await open()
+  const two = await open()
+  const field = { type: 'Input', label: 'Search these tasks' }
+
+  await one.type(field, 'login')
+  await drawn(one, two)
+  assert.deepEqual(cardsIn(one, 'triage'), ['Fix the Login page', 'Login on the site'])
+  assert.equal(one.read('/view/counts/triage'), 2)
+  assert.deepEqual(cardsIn(two, 'triage'), ['Fix the Login page', 'Send an email', 'Login on the site'])
+  // The row stays chosen, which keeps the machines of a joined board on it, and a card still names its project.
+  assert.equal(one.nav()?.selected, '*')
+  assert.ok(one.find({ type: 'Text', text: 'site' }))
+
+  // A task that is renamed leaves the search.
+  await engine.edit('t3', { title: 'Something else' }, owner)
+  await drawn(one)
+  assert.deepEqual(cardsIn(one, 'triage'), ['Fix the Login page'])
+
+  await one.selectNavRow(featureFilter(feature.id))
+  await drawn(one)
+  assert.equal(one.valueOf(field), '')
+  assert.deepEqual(cardsIn(one, 'triage'), ['Fix the Login page', 'Send an email'])
+  await one.type(field, 'email')
+  await drawn(one)
+  assert.deepEqual(cardsIn(one, 'triage'), ['Send an email'])
+  await one.type(field, '', { replace: true })
+  await drawn(one)
+  assert.deepEqual(cardsIn(one, 'triage'), ['Fix the Login page', 'Send an email'])
+  clean(one, two)
+})
+
+test('the waiting tasks of a feature start with one press, and a search says which of them', async () => {
+  const { engine, owner, open, drawn, settled } = await board()
+  const feature = await engine.addFeature(ROOT, 'Sign in', '')
+  for (const title of ['Login page', 'Login email', 'Logout']) await engine.add(ROOT, { title, feature: feature.id }, owner)
+  await engine.add(ROOT, { title: 'Elsewhere' }, owner)
+  await engine.setSettings({ maxAgents: 1 })
+  const viewer = await open()
+  // Every project's tasks are never started together.
+  assert.equal(viewer.find({ type: 'Button', text: 'Start 4 tasks' }), null)
+  await viewer.selectNavRow(featureFilter(feature.id))
+  await drawn(viewer)
+  assert.ok(viewer.find({ type: 'Button', text: 'Start 3 tasks' }))
+  await viewer.type({ type: 'Input', label: 'Search these tasks' }, 'login')
+  await drawn(viewer)
+  await viewer.press({ type: 'Button', text: 'Start 2 tasks' })
+  await settled()
+  await drawn(viewer)
+  // One agent works at a time, so the second task waits in Ready for its place.
+  assert.equal((await engine.get('t1')).lane, 'in_progress')
+  assert.equal((await engine.get('t2')).lane, 'ready')
+  assert.ok((await engine.get('t2')).start)
+  assert.equal((await engine.get('t3')).lane, 'triage')
+  assert.equal((await engine.get('t4')).lane, 'triage')
+  assert.equal(viewer.read('/view/startAll'), '')
+  clean(viewer)
+})
+
+test('a window without the right to create chats cannot start a feature’s tasks', async () => {
+  const { engine, owner, fake, drawn, worker } = await board()
+  const feature = await engine.addFeature(ROOT, 'Sign in', '')
+  for (const title of ['One', 'Two']) await engine.add(ROOT, { title, feature: feature.id }, owner)
+  const tablet = await openSurface(fake, {
+    panelId: 'board',
+    invoker: { clientId: 'tablet', deviceName: 'Tablet', grants: ['extension:read', 'extension:operate'] },
+  })
+  await tablet.selectNavRow(featureFilter(feature.id))
+  await drawn(tablet)
+  assert.equal(tablet.find({ type: 'Button', text: 'Start 2 tasks' })?.props.disabled, true)
+  worker.door?.door.view(tablet.viewerId).write('/view/canStart', true)
+  await tablet.settled()
+  await tablet.press({ type: 'Button', text: 'Start 2 tasks' })
+  await drawn(tablet)
+  assert.match(tablet.refusals.at(-1)?.sentence ?? '', /needs the right to create chats/)
+  assert.equal((await engine.get('t1')).lane, 'triage')
+})

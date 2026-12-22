@@ -120,9 +120,20 @@ export const NO_BOARD_AGENT = 'Choose the board’s agent so that agents can pic
 
 const isLive = (row: TaskRow) => !row.archived
 
+/**
+ * The filter of a search: the tasks of one row of the sidebar whose titles
+ * hold the text. The row stays the one that is chosen, so a board that is
+ * joined from several machines keeps every machine on it.
+ */
+export const searchFilter = (row: string, text: string): string => `q:${row}\n${text.toLowerCase()}`
+
+/** The row of the sidebar that a filter is about: its own, or the one that a search looks in. */
+export const rowOfFilter = (filter: string): string => (filter.startsWith('q:') ? filter.slice(2, filter.indexOf('\n')) : filter)
+
 /** Whether a filter draws a row. A project's filter holds its tasks that belong to no feature: each feature has a filter of its own. */
 export function filterHolds(filter: string, row: TaskRow): boolean {
   if (filter === EVERY) return true
+  if (filter.startsWith('q:')) return row.title.toLowerCase().includes(filter.slice(filter.indexOf('\n') + 1)) && filterHolds(rowOfFilter(filter), row)
   if (filter.startsWith('p:')) return !row.featureId && projectKey(row.project) === filter.slice(2)
   if (filter.startsWith('f:')) return row.featureId === filter.slice(2)
   return false
@@ -140,6 +151,25 @@ export function countsFor(rows: readonly TaskRow[], filter: string): Record<Lane
   const counts = { triage: 0, ready: 0, in_progress: 0, in_review: 0, done: 0 }
   for (const row of rows) if (isLive(row) && filterHolds(filter, row)) counts[row.lane] += 1
   return counts
+}
+
+/**
+ * The tasks that a filter shows and that Start is offered for, in the order
+ * that they start: Ready before Triage, and the owner's order in each.
+ */
+export function startableFor(rows: readonly TaskRow[], filter: string): TaskRow[] {
+  return (['ready', 'triage'] as const).flatMap((lane) => laneRows(rows, lane).filter((row) => filterHolds(filter, row) && startsOnPress(row)))
+}
+
+/**
+ * The words of the button that starts every task that a filter shows, or none.
+ * One task has a Start of its own, and every project's tasks at once are too
+ * many to start with one press.
+ */
+export function startAllWords(rows: readonly TaskRow[], filter: string): string {
+  if (rowOfFilter(filter) === EVERY) return ''
+  const count = startableFor(rows, filter).length
+  return count > 1 ? `Start ${count} tasks` : ''
 }
 
 function wordsOf(progress: Progress): string {
@@ -273,13 +303,13 @@ function cardOf(row: TaskRow, filters: string[], state: BoardState, featureNames
   card.startable = startsOnPress(row)
   const line = supportingLine(row)
   if (line) card.line = line
-  if (filters.includes(EVERY)) card.project = projectName ?? folderName(row.project)
+  if (filters.some((filter) => rowOfFilter(filter) === EVERY)) card.project = projectName ?? folderName(row.project)
   const parts = footerOf(row, {
     settings: state.settings,
     working: state.working,
     featureNames,
     // A Triage card names its feature while the viewer sees more than one feature.
-    everyFeature: !filters.every((filter) => filter.startsWith('f:')),
+    everyFeature: !filters.every((filter) => rowOfFilter(filter).startsWith('f:')),
     now: state.now,
     locale,
   })
@@ -349,7 +379,7 @@ export const FULL_CAPS: Caps = { lane: LANE_SHOWN, done: DONE_SHOWN }
 export function boardModel(state: BoardState, filters: Iterable<string>, caps: Caps = FULL_CAPS, locale = 'en', keep: Keep = new Map()): BoardModel {
   const wanted = [...new Set(filters)]
   const featureNames = new Map(state.features.map((feature) => [feature.id, feature.name]))
-  const names = wanted.includes(EVERY) ? projectNames(state) : new Map<string, string>()
+  const names = wanted.some((filter) => rowOfFilter(filter) === EVERY) ? projectNames(state) : new Map<string, string>()
   const lanes = {} as Record<Lane, CardModel[]>
   for (const lane of LANES) {
     const rows = laneRows(state.rows, lane)
