@@ -928,6 +928,8 @@ test('a viewer without the rights to chats cannot start an agent, or stop or mes
   assert.equal(tablet.read('/view/canStart'), false)
   await tablet.press({ type: 'Button', text: 'Agents' })
   assert.equal(tablet.find({ type: 'Switch' })?.props.disabled, true)
+  // More places at once would start agents too.
+  assert.equal(tablet.find({ type: 'Select', label: 'How many agents work at once' })?.props.disabled, true)
 
   // A task moved into Ready would be started by the board.
   await tablet.move({ type: 'BoardCard', label: 'Waiting' }, { toLaneId: 'ready', index: 0 })
@@ -1100,5 +1102,25 @@ test('how many agents work at once is chosen on the board', async () => {
   await drawn(viewer)
   assert.equal((await engine.settings()).maxAgents, 5)
   assert.equal(viewer.find(most)?.props.value, '5')
+  clean(viewer)
+})
+
+test('Start tries again on a task whose last start failed', async () => {
+  const { engine, owner, fake, open, drawn, settled, advance } = await board()
+  await engine.add(ROOT, { title: 'Try me' }, owner)
+  const viewer = await open()
+  fake.services.conversations.failNextCreate('conversation_start_failed', 'Could not start the agent')
+  await viewer.choose({ type: 'BoardCard', label: 'Try me' }, 'Start')
+  await settled()
+  await drawn(viewer)
+  assert.ok((await engine.get('t1')).launch?.failed)
+  await viewer.press({ type: 'BoardCard', label: 'Try me' })
+  await drawn(viewer)
+  advance(1_000)
+  await viewer.press({ type: 'Button', text: 'Start' })
+  await settled()
+  await drawn(viewer)
+  assert.equal((await engine.get('t1')).lane, 'in_progress')
+  assert.equal((await engine.get('t1')).holder?.ownChat, true)
   clean(viewer)
 })

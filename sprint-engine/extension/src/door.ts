@@ -259,7 +259,7 @@ const agentSettings = Row({
       labelHidden: true,
       options: MAX_AGENTS_CHOICES.map((most) => ({ value: String(most), label: `${most} at a time` })),
       value: bind('/view/maxAgents'),
-      disabled: not(may),
+      disabled: call('or', { values: [not(may), not(bind('/view/canStart'))] }),
       onChange: action('settings.maxAgents'),
     }),
   ],
@@ -310,7 +310,7 @@ const taskPane = Stack({
               icon: 'play',
               variant: 'solid',
               tone: 'accent',
-              visible: both(task('showStart'), equals(task('start'), 'none')),
+              visible: task('startable'),
               disabled: not(bind('/view/canStart')),
               onPress: action('task.start', { context: { id: taskId, choice: 'now' } }),
             }),
@@ -1303,8 +1303,9 @@ export function createBoardDoor(deps: BoardDoorDeps) {
     },
 
     async 'settings.maxAgents'(event) {
-      const answer = await owner.run('settings.set', { maxAgents: Number(textOf(event.context.$event)) })
-      if (!done(answer, event)) {
+      // More places at once may start agents on the tasks that wait.
+      const answer = refusedCreate(event) ? null : await owner.run('settings.set', { maxAgents: Number(textOf(event.context.$event)) })
+      if (answer === null || !done(answer, event)) {
         forget(event.viewer.id, '/view/maxAgents')
         put(event.viewer.id, '/view/maxAgents', String((await engine.settings()).maxAgents))
         return

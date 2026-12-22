@@ -809,7 +809,11 @@ export function createEngine(deps: EngineDeps) {
         if (task.lane === 'done') throw new OpError('not_allowed', `Task ${id} is Done.`)
         const before = structuredClone(task)
         if (start === null) delete task.start
-        else task.start = start.kind === 'at' ? { kind: 'at', at: start.at } : { kind: 'reset', after: start.after }
+        else {
+          task.start = start.kind === 'at' ? { kind: 'at', at: start.at } : { kind: 'reset', after: start.after }
+          // The person asks for a start, so one that failed before is tried again.
+          if (task.launch?.failed) delete task.launch
+        }
         await save(store, index, commits, before, task)
         return task
       })
