@@ -10,8 +10,8 @@ brief for an agent that works on the extension.
   review and Done. Each task belongs to a project.
 - The board is a door that fills the window, with a glyph on the app rail.
   BuildDog draws it with its own controls from what the worker sends.
-  BuildDog's sidebar lists "All projects", then each project, with their
-  progress. A feature has no row of its own. "All projects" shows
+  BuildDog's sidebar lists "All tasks", then each project's features under
+  the project's name, with their progress. "All tasks" shows
   every project's tasks together, each card saying its project, and the door
   opens on what it showed last.
 - The door runs in a desktop window, a browser tab and natively on the phone, and

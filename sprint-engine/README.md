@@ -2,10 +2,10 @@
 
 Sprint Engine is a task board for BuildDog that agents keep up to date
 themselves. It opens from its glyph on the app rail and fills the window, as
-Settings does, and while it is open BuildDog's sidebar lists every project
-with how far along each one is. There is one board for the machine, and each
-task belongs to a project. You see the work of every project together, or
-choose one project. Agents record their own work on it
+Settings does, and while it is open BuildDog's sidebar lists the features of
+every project with how far along each one is. There is one board for the
+machine, and each task belongs to a project. You see every task together, or
+choose one feature. Agents record their own work on it
 through tools that the extension gives them, and the board can start an agent
 on every task you mark Ready, in whichever project it belongs to.
 
@@ -301,7 +301,7 @@ if some work outlives its call.
 | --- | --- |
 | `tools:contribute` | To give agents the seven `sprint_*` tools. |
 | `storage:own` | To keep the board in the extension's own storage. |
-| `workspace:read` | To find the project of the workspace that a call comes from, to list the open projects in the sidebar and hear one open or close, and to find a workspace to start chats in. |
+| `workspace:read` | To find the project of the workspace that a call comes from, to offer the open projects when you add a task or a feature and hear one open or close, and to find a workspace to start chats in. |
 | `workspace:operate` | To open a workspace for a project that has none open, so that its Ready tasks start too. |
 | `conversation:own` | To start chats for Ready tasks, send them your notes, see whether they are still working, and tell them to carry on after a plan limit resets. |
 | `pull-requests:read` | To have BuildDog watch the pull requests that tasks link, so that a task moves to Done when its pull request merges. |
@@ -330,33 +330,35 @@ out in `extension/src/board.ts`, `extension/src/cards.ts` and
 `extension/src/owner.ts`, which check what a client sent and refuse with a
 sentence.
 
-- While the door is open, BuildDog's sidebar lists "All projects" first, then
-  each project by its folder's name, each with how many of its tasks are
-  done. A feature has no row of its own, and a Triage card names its feature.
-  A project is listed while it has tasks or features, or while one of its
-  workspaces is open. Pressing a row shows only its tasks. On the phone the
+- While the door is open, BuildDog's sidebar lists "All tasks" first, then
+  each project's features under the project's name. Each row has a bar and a
+  count that show how many of its tasks are done. A feature whose tasks are
+  all done stands after the project's other features. A "No feature" row ends
+  the project when it has tasks that belong to none. A project that has
+  neither a task nor a feature has no row, and a task can still be added to
+  it. Pressing a row shows only its tasks. On the phone the
   list comes first, and pressing a row opens the board on it.
 - What a window shows is its own, so pressing a row in one window changes no
   other window. The door opens on the row that was pressed last, unless that
-  row is gone. A window that shows a project that leaves the list shows every
-  project instead.
+  row is gone. A window that shows a row that leaves the list shows every
+  task instead.
 - When Sprint Engine is installed on several of the person's machines, such
   as a desktop and its WSL distribution, each BuildDog client shows one board
   for all of them. Its lanes hold the tasks of every machine, and its counts
   add them up. A task that is moved, opened or changed stays on its own
   machine, and a project's button adds the task on the machine that has that
-  project. Pressing a project's row shows that machine's board alone. The
+  project. Pressing a feature's row shows that machine's board alone. The
   door declares this with `merge` in extension.json, which a client reads
   from BuildDog 0.14.0.
 - The row at the top of the list makes a new feature. It asks for the
-  feature's name, and while every project is shown, for its project too.
-  The window then shows the new feature's project.
-- "All projects" shows the tasks of every project together, and each card
+  feature's name, and while every task is shown, for its project too.
+  The window then shows the new feature.
+- "All tasks" shows the tasks of every project together, and each card
   ends with its project's name.
 - The bar along the top has a field that adds a task to Triage, the board's
   agent, the switch that lets agents pick up Ready tasks, with how many may
   work at once, and a button that lists the archived tasks. A task added
-  while a project is shown goes in it. While every project is shown, a
+  while a feature is shown goes in that feature. While every task is shown, a
   button for each project appears beside the field once it holds words, and
   the button that is pressed says which project the task goes in. The board's
   agent is the CLI and model that a task without its own runs on, chosen with
@@ -374,7 +376,7 @@ sentence.
   tooltip, a working mark while one of the board's chats works on it, the
   pull request's mark and number, a mark when it links a mock-up, when it
   starts or until when it waits for a plan limit, the project's name while
-  every project is shown, and how long it has been in its lane.
+  every task is shown, and how long it has been in its lane.
 
 Whatever the door does to a task, it does in that task's own project, because
 each task names its project itself. That holds for a move, a note, a start,
