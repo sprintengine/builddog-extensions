@@ -68,6 +68,8 @@ export type CardModel = {
   pullRequest?: { icon: string; label: string }
   hasText: boolean
   text?: string
+  /** The filter of the feature that `text` names, or empty: a viewer that shows that feature does not draw its name again. */
+  names: string
   /** The project's name, which a card shows while every project is shown. */
   project?: string
   mockup: boolean
@@ -297,6 +299,7 @@ function cardOf(row: TaskRow, filters: string[], state: BoardState, featureNames
     startable: false,
     hasPullRequest: false,
     hasText: false,
+    names: '',
     mockup: false,
     hasSince: false,
   }
@@ -324,6 +327,7 @@ function cardOf(row: TaskRow, filters: string[], state: BoardState, featureNames
     } else if (part.kind === 'text' && !card.hasText) {
       card.hasText = true
       card.text = part.text
+      if (part.namesFeature && row.featureId) card.names = featureFilter(row.featureId)
     } else if (part.kind === 'mockup') card.mockup = true
     else if (part.kind === 'since') {
       card.hasSince = true
@@ -362,7 +366,7 @@ export function hiddenWords(hidden: number): string {
  * It cannot be moved, pressed to open or archived.
  */
 function moreCard(id: string, hidden: number, filter: string): CardModel {
-  return { id, task: false, title: hiddenWords(hidden), in: [filter], hasAgent: false, working: false, startable: false, hasPullRequest: false, hasText: false, mockup: false, hasSince: false }
+  return { id, task: false, title: hiddenWords(hidden), in: [filter], hasAgent: false, working: false, startable: false, hasPullRequest: false, hasText: false, names: '', mockup: false, hasSince: false }
 }
 
 /** How many cards each lane holds for one filter. Halved, the model fits a board whose cards are all long. */

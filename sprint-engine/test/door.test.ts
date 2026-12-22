@@ -1133,6 +1133,7 @@ test('a search narrows the row that is chosen, for its viewer alone, until anoth
   await engine.add(SITE, { title: 'Login on the site' }, owner)
   const one = await open()
   const two = await open()
+  assert.ok(one.find({ type: 'Text', text: 'Sign in' }), 'a Triage card names its feature among every task')
   const field = { type: 'Input', label: 'Search these tasks' }
 
   await one.type(field, 'login')
@@ -1152,6 +1153,9 @@ test('a search narrows the row that is chosen, for its viewer alone, until anoth
   await one.selectNavRow(featureFilter(feature.id))
   await drawn(one)
   assert.equal(one.valueOf(field), '')
+  // The other window still shows every task, and this one does not repeat the name of the feature that it shows.
+  assert.equal(one.find({ type: 'Text', text: 'Sign in' }), null)
+  assert.ok(two.find({ type: 'Text', text: 'Sign in' }))
   assert.deepEqual(cardsIn(one, 'triage'), ['Fix the Login page', 'Send an email'])
   await one.type(field, 'email')
   await drawn(one)

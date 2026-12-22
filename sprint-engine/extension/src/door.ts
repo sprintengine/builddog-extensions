@@ -141,7 +141,7 @@ function card(): SurfaceNode {
       AgentIcon({ cli: bind('agent/cli'), model: bind('agent/model'), visible: bind('hasAgent') }),
       Icon({ name: 'lifecycle-in-progress', tone: 'accent', label: 'An agent is working on it now', visible: bind('working') }),
       Icon({ name: bind('pullRequest/icon'), label: bind('pullRequest/label'), visible: bind('hasPullRequest') }),
-      Text({ text: bind('text'), visible: bind('hasText') }),
+      Text({ text: bind('text'), visible: both(bind('hasText'), not(equals(bind('names'), bind('/view/filter')))) }),
       // While every project is shown, a card says which one it belongs to. Only then does the model hold the name.
       Text({ text: bind('project'), muted: true, visible: equals(bind('/view/filter'), EVERY) }),
       Icon({ name: 'mockup', label: 'It links to a mock-up', visible: bind('mockup') }),
