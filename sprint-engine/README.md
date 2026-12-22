@@ -365,8 +365,9 @@ sentence.
   Done starts folded. "Board" draws the same tasks as lanes side by side, and
   "List" goes back. Each window has its own choice, and the door opens with
   the one that was made last.
-- The bar along the top has a field that adds a task to Triage, "Agents", and
-  a button that lists the archived tasks. "Agents" shows the board's agent,
+- The bar along the top has a field that adds a task to Triage, a search,
+  and a button that lists the archived tasks. "Agents", under it, opens to show
+  the board's agent,
   the switch that lets agents pick up Ready tasks, and how many may work at
   once. A task added
   while a feature is shown goes in that feature. While every task is shown, a

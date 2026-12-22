@@ -802,7 +802,7 @@ test('a press whose operation throws can be pressed again, and a move checks aga
 test('a refused change of the board’s settings sets the switch and the picker back', async () => {
   const { engine, open, drawn } = await board()
   const viewer = await open()
-  await viewer.press({ type: 'Button', text: 'Agents' })
+  await viewer.toggle({ type: 'Collapsible' })
   const picker = { type: 'AgentPicker', label: 'Agent for the board’s tasks' }
   assert.equal(viewer.find({ type: 'Switch' })?.props.checked, false)
   assert.equal(viewer.find(picker)?.props.cli, 'claude-code')
@@ -829,7 +829,7 @@ test('a refused change of the board’s settings sets the switch and the picker 
 test('choosing another CLI without a model clears the model of the old one', async () => {
   const { engine, open, drawn } = await board()
   const viewer = await open()
-  await viewer.press({ type: 'Button', text: 'Agents' })
+  await viewer.toggle({ type: 'Collapsible' })
   const picker = { type: 'AgentPicker', label: 'Agent for the board’s tasks' }
   await engine.setSettings({ cli: 'claude-code', model: 'opus' })
   await viewer.pick(picker, { cli: 'codex' })
@@ -899,7 +899,7 @@ test('a viewer that may only look is shown no control that changes the board', a
   assert.ok(owning.find({ type: 'Input', label: 'Search these tasks' }))
   assert.equal(looking.find({ type: 'BoardCard', label: 'A' })?.props.draggable, false)
   // Opening the settings changes only its own window, so it may; every control in them is disabled.
-  await looking.press({ type: 'Button', text: 'Agents' })
+  await looking.toggle({ type: 'Collapsible' })
   for (const type of ['Switch', 'AgentPicker', 'Select']) assert.equal(looking.find({ type })?.props.disabled, true)
   assert.equal(looking.find({ type: 'IconButton', label: 'Archived tasks' }), null)
   assert.ok(owning.find({ type: 'IconButton', label: 'Archived tasks' }))
@@ -929,7 +929,7 @@ test('a viewer without the rights to chats cannot start an agent, or stop or mes
   await drawn(tablet)
   assert.equal(tablet.read('/view/canOperate'), true)
   assert.equal(tablet.read('/view/canStart'), false)
-  await tablet.press({ type: 'Button', text: 'Agents' })
+  await tablet.toggle({ type: 'Collapsible' })
   assert.equal(tablet.find({ type: 'Switch' })?.props.disabled, true)
   // More places at once would start agents too.
   assert.equal(tablet.find({ type: 'Select', label: 'How many agents work at once' })?.props.disabled, true)
@@ -1095,15 +1095,26 @@ test('a task is started from its row and from its pane, once', async () => {
   clean(viewer)
 })
 
+test('the settings for agents are in the page before their group is opened, so that every joined machine holds them', async () => {
+  const { open } = await board()
+  const viewer = await open()
+  // What the group holds is not drawn yet, but the page that every machine sends has it.
+  assert.equal(viewer.find({ type: 'Switch' }), null)
+  const page = JSON.stringify(viewer.tree())
+  for (const label of ['Agent for the board’s tasks', 'Agents pick up ready tasks', 'How many agents work at once']) assert.ok(page.includes(label), label)
+  clean(viewer)
+})
+
 test('how many agents work at once is chosen on the board', async () => {
   const { engine, open, drawn } = await board()
   const viewer = await open()
-  await viewer.press({ type: 'Button', text: 'Agents' })
+  await viewer.toggle({ type: 'Collapsible' })
   const most = { type: 'Select', label: 'How many agents work at once' }
   assert.equal(viewer.find(most)?.props.value, '3')
   await viewer.select(most, '5')
   await drawn(viewer)
   assert.equal((await engine.settings()).maxAgents, 5)
+  assert.match(String(viewer.read('/view/agentWords')), /5 at a time$/)
   assert.equal(viewer.find(most)?.props.value, '5')
   clean(viewer)
 })

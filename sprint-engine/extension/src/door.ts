@@ -36,6 +36,7 @@ import {
   bind,
   Button,
   call,
+  Collapsible,
   DateTimeInput,
   Dialog,
   Drawer,
@@ -66,6 +67,7 @@ import {
 } from '@builddog/extension-sdk/surfaces'
 
 import {
+  agentWords,
   archivedView,
   boardAgent,
   type BoardState,
@@ -243,7 +245,6 @@ const header = Row({
             onPress: action('view.layout', { context: { layout } }),
           }),
         ),
-        Button({ text: 'Agents', icon: 'agent', variant: 'ghost', onPress: call('toggle', { path: '/view/agents' }) }),
         // BuildDog refuses every action of a viewer that may only look, opening the archive too.
         IconButton({ icon: 'lifecycle-archived', label: 'Archived tasks', variant: 'ghost', visible: may, onPress: action('archive.open') }),
       ],
@@ -252,15 +253,20 @@ const header = Row({
 })
 
 /**
- * How agents work on the board, under the header once "Agents" is pressed. It
- * is part of the page and not a dialog, because a dialog belongs to one
- * machine, and these settings go to every machine that the board shows.
+ * How agents work on the board, under the header, in a group that opens
+ * when it is pressed. It is part of the page and not a dialog, because a dialog
+ * belongs to one machine, and these settings go to every machine that the board
+ * shows. The controls are in the page while the group is closed too: a change
+ * reaches only the machines whose page holds the control, and one that joined
+ * after the group was opened would miss it.
  */
-const agentSettings = Row({
+const agentSettings = Collapsible({
+  title: 'Agents',
+  description: bind('/view/agentWords'),
+  children: Row({
   gap: 'md',
   align: 'center',
   wrap: true,
-  visible: bind('/view/agents'),
   children: [
     Text({ text: NO_BOARD_AGENT, muted: true, visible: not(bind('/settings/hasCli')) }),
     AgentPicker({
@@ -287,6 +293,7 @@ const agentSettings = Row({
       onChange: action('settings.maxAgents'),
     }),
   ],
+}),
 })
 
 // A lane's cards are its template alone, so that BuildDog draws a move ahead
@@ -898,6 +905,7 @@ export function createBoardDoor(deps: BoardDoorDeps) {
         put(viewer.id, '/view/pickUp', picksUp(state.settings))
         put(viewer.id, '/view/agent', boardAgent(state.settings))
         put(viewer.id, '/view/maxAgents', String(state.settings.maxAgents))
+        put(viewer.id, '/view/agentWords', agentWords(state.settings))
         await redraw(viewer.id)
       } catch (error) {
         deps.log(`Sprint Engine could not draw the board for one viewer: ${messageOf(error)}`)
@@ -1447,8 +1455,8 @@ export function createBoardDoor(deps: BoardDoorDeps) {
         pickUp: picksUp(state.settings),
         agent: boardAgent(state.settings),
         maxAgents: String(state.settings.maxAgents),
+        agentWords: agentWords(state.settings),
         layout,
-        agents: false,
         drawer: false,
         mode: 'task',
         title: 'Sprint Engine',

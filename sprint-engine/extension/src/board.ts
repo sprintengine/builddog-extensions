@@ -425,6 +425,12 @@ export const boardAgent = (settings: BoardState['settings']): { cli?: string; mo
 /** Whether the board picks up Ready tasks: only with a default CLI to start them on. */
 export const picksUp = (settings: BoardState['settings']): boolean => Boolean(settings.cli) && settings.pickUpReady
 
+/** How agents work on the board now, in a few words, which its settings show while they are closed. */
+export function agentWords(settings: BoardState['settings']): string {
+  if (!settings.cli) return 'None chosen yet'
+  return `${settings.pickUpReady ? 'Start ready tasks by themselves' : 'Start when you press Start'}, ${settings.maxAgents} at a time`
+}
+
 /** The size of a value as JSON, in bytes: a little more than the panel measures, so a model that fits here fits there. */
 export const sizeOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value))
 
