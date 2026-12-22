@@ -4,8 +4,8 @@
 //
 // The board is one for the machine: it holds every project's tasks, and each
 // viewer chooses what it shows (see board.ts) by pressing a row of BuildDog's
-// sidebar. The rows are in the door's shared model at `/nav`: All projects,
-// then each project, then each project's features under the project's name.
+// sidebar. The rows are in the door's shared model at `/nav`: All tasks, then
+// each project's features under the project's name, with their progress.
 // A press selects the row in that viewer at once and reaches the worker as
 // `nav.select`, and the viewer's filter is that row's id. The door opens on
 // the row that was chosen last.
@@ -67,25 +67,25 @@ import {
 
 import {
   archivedView,
+  boardAgent,
   type BoardState,
   type CardModel,
-  type Keep,
   countsFor,
   DETAIL_BUDGET,
   detailView,
   EDIT_BUDGET,
-  EVERY,
   editOf,
+  EVERY,
+  featureFilter,
   filterKnown,
-  filterRows,
   fittedModel,
+  type Keep,
   NO_BOARD_AGENT,
-  projectFilter,
-  projectKey,
-  projectOfKey,
-  boardAgent,
   picksUp,
+  projectKey,
   projectOfFilter,
+  projectOfKey,
+  projectOptions,
 } from './board'
 import { LANE_LOOK, pullRequestNumber } from './cards'
 import { chatTarget } from './detail'
@@ -172,7 +172,7 @@ const header = Row({
             placeholder: 'Add a task to Triage',
             maxLength: LIMITS.title,
             value: bind('/view/draft'),
-            // While one project is shown, the task goes in it. While every project is shown, a project's button adds it.
+            // While a feature is shown, the task goes in it. While every task is shown, a project's button adds it.
             onSubmit: action('task.add'),
           }),
         }),
@@ -645,7 +645,7 @@ export function createBoardDoor(deps: BoardDoorDeps) {
   /** The filters that the shared model holds cards for: every viewer's, and the one that a new viewer opens on. */
   const wanted = (): string[] => [remembered, ...door.viewers().map((viewer) => filterOf(viewer.id))]
   /** The key of the project that a new task or feature goes in, when the viewer has chosen none: the first project. */
-  const firstProject = (): string => filterRows(state).find((row) => row.key !== EVERY)?.project ?? ''
+  const firstProject = (): string => projectOptions(state)[0]?.value ?? ''
   const mayOperate = (event: Event | ViewEvent): boolean =>
     event.viewer.invoker.clientId === 'owner' || event.viewer.invoker.grants.includes('extension:operate')
 
@@ -749,7 +749,7 @@ export function createBoardDoor(deps: BoardDoorDeps) {
       return
     }
     state = await readBoard()
-    // A project that is gone, or a feature that an older board's viewer showed, is no longer a row: its viewers show every project.
+    // A feature or a project with nothing left on the board is no longer a row: its viewers show every task.
     const gone = new Set<string>()
     if (!filterKnown(remembered, state)) remembered = EVERY
     for (const [viewerId, filter] of filters) {
@@ -924,8 +924,8 @@ export function createBoardDoor(deps: BoardDoorDeps) {
       if (!done(answer, event)) return
       event.view.write('/view/featureDialog', false)
       event.view.write('/view/featureDraft', '')
-      // The viewer shows the new feature's project.
-      await choose(event, projectFilter(project))
+      // The viewer shows the new feature.
+      await choose(event, featureFilter(answer.result.id))
     },
 
     async 'board.move'(event) {
@@ -955,9 +955,12 @@ export function createBoardDoor(deps: BoardDoorDeps) {
       if (!title) return event.edit.refuse('Write a title for the task first.')
       const project = projectFor(event, event.context.project)
       if (!project) return event.edit.refuse(firstProject() ? CHOOSE_PROJECT : NO_PROJECT)
-      const press = `add\n${project}\n${title}`
+      // While a feature is shown, the task goes in it.
+      const filter = filterOf(event.viewer.id)
+      const feature = filter.startsWith('f:') ? filter.slice(2) : undefined
+      const press = `add\n${project}\n${feature ?? ''}\n${title}`
       if (again(event, press)) return event.edit.refuse(`“${title}” was just added.`)
-      const answer = await pressed(event, press, () => owner.run('task.add', { title }, { project }))
+      const answer = await pressed(event, press, () => owner.run('task.add', { title, ...(feature ? { feature } : {}) }, { project }))
       if (!done(answer, event)) return
       keepFor(event.viewer.id, answer.result.id)
       event.view.remove('/view/draft')

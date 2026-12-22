@@ -4,8 +4,8 @@
 // Nothing here touches BuildDog, so the tests call it directly.
 //
 // The board holds the tasks of every project on this machine, and each viewer
-// chooses what it shows by pressing a row of the sidebar: every project, one
-// project, or one feature of a project. That choice is the viewer's filter, a
+// chooses what it shows by pressing a row of the sidebar: every task, one
+// feature, or the tasks of a project that have no feature. That choice is the viewer's filter, a
 // key such as `*`, `p:<project>` or `f:<feature>`, and it is also the row's
 // id. A card names the filters that it is drawn for (`in`), and each viewer
 // draws the cards whose `in` holds its own filter.
@@ -74,15 +74,16 @@ export type CardModel = {
   sinceFormat?: 'duration' | 'short'
 }
 
-/** A row of the sidebar: every project, a project, or a feature of one. */
+/** A row of the sidebar: every task, a feature, or the tasks of a project that belong to no feature. */
 export type FilterRow = {
   /** The filter that pressing the row chooses, which is the row's id. */
   key: string
-  /** The project's key; empty for every project. */
-  project: string
+  /** The name of the project that the row stands under; empty for every task. */
+  section: string
   name: string
-  /** The project's progress, such as "3 of 8 done". */
+  /** The row's progress in words, such as "3 of 8 done", which a BuildDog that draws no bar shows. */
   words: string
+  progress: Progress
 }
 
 /** A project that a task or a feature can be added to, as a picker lists it. */
@@ -118,10 +119,10 @@ export const NO_BOARD_AGENT = 'Choose the board’s agent so that agents can pic
 
 const isLive = (row: TaskRow) => !row.archived
 
-/** Whether a filter draws a row. */
+/** Whether a filter draws a row. A project's filter holds its tasks that belong to no feature: each feature has a filter of its own. */
 export function filterHolds(filter: string, row: TaskRow): boolean {
   if (filter === EVERY) return true
-  if (filter.startsWith('p:')) return projectKey(row.project) === filter.slice(2)
+  if (filter.startsWith('p:')) return !row.featureId && projectKey(row.project) === filter.slice(2)
   if (filter.startsWith('f:')) return row.featureId === filter.slice(2)
   return false
 }
@@ -144,8 +145,9 @@ function wordsOf(progress: Progress): string {
   return progress.total === 0 ? 'No tasks yet' : `${progress.done} of ${progress.total} done`
 }
 
-function filterRow(key: string, project: string, name: string, rows: readonly TaskRow[]): FilterRow {
-  return { key, project, name, words: wordsOf(progressOf(rows)) }
+function filterRow(key: string, section: string, name: string, rows: readonly TaskRow[]): FilterRow {
+  const progress = progressOf(rows)
+  return { key, section, name, words: wordsOf(progress), progress }
 }
 
 /** Each project's name on the board: its folder's name, and its parent's too when two folders share a name. */
@@ -163,32 +165,69 @@ export function projectNames(state: Pick<BoardState, 'rows' | 'projects'>): Map<
 }
 
 /** The sidebar's first row, which shows every project's tasks together. */
-export const ALL_PROJECTS = 'All projects'
+export const ALL_TASKS = 'All tasks'
+/** The row for the tasks of a project that belong to no feature. */
+export const NO_FEATURE = 'No feature'
 /** The row at the top of the sidebar that makes a feature. */
 export const NEW_FEATURE = 'New feature'
 /** The most rows that BuildDog's sidebar takes. */
 const NAV_MAX_ROWS = 1000
 
-/** The rows of the sidebar: every project, then each project by name. A feature has no row of its own. */
-export function filterRows(state: Pick<BoardState, 'rows' | 'projects'>): FilterRow[] {
-  const live = state.rows.filter(isLive)
-  const projects = [...projectNames(state)]
-    .map(([project, name]) => ({ project, name }))
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map(({ project, name }) => {
-      const key = projectKey(project)
-      return filterRow(`p:${key}`, key, name, live.filter((row) => row.project === project))
-    })
-  return [filterRow(EVERY, '', ALL_PROJECTS, live), ...projects]
+/** Every project that the board knows, by name: where a task or a feature can be added, whether or not it has any yet. */
+export function projectOptions(state: Pick<BoardState, 'rows' | 'projects'>): ProjectOption[] {
+  return [...projectNames(state)]
+    .map(([project, name]) => ({ value: projectKey(project), label: name }))
+    .sort((a, b) => a.label.localeCompare(b.label))
 }
 
 /**
- * The sidebar's rows, which every viewer of the door shares: every project,
- * then each project, with their progress. The row at the top makes a feature
- * in the project that the viewer shows, or in one that it chooses.
+ * The rows of the sidebar: every task, then each project's features under the
+ * project's name, by name. A feature whose tasks are all done stands after the
+ * others, so that a long list still opens on what is left to do. The tasks
+ * that belong to no feature have the project's last row. A project with
+ * neither has no row, so the folders that are only open in BuildDog do not
+ * fill the list.
+ */
+export function filterRows(state: Pick<BoardState, 'rows' | 'features' | 'projects'>): FilterRow[] {
+  const live = state.rows.filter(isLive)
+  const of = new Map<string, TaskRow[]>()
+  for (const row of live) {
+    const filter = row.featureId ? featureFilter(row.featureId) : projectFilter(row.project)
+    const held = of.get(filter)
+    if (held) held.push(row)
+    else of.set(filter, [row])
+  }
+  const finished = (row: FilterRow) => row.progress.total > 0 && row.progress.done === row.progress.total
+  const projects = [...projectNames({ rows: state.rows, projects: [...state.projects, ...state.features.map((feature) => feature.project)] })]
+    .sort(([, a], [, b]) => a.localeCompare(b))
+    .flatMap(([project, name]) => {
+      const features = state.features
+        // An archived feature keeps its row while a task of it is still on the board.
+        .filter((feature) => feature.project === project && (!feature.archived || of.has(featureFilter(feature.id))))
+        .map((feature) => filterRow(featureFilter(feature.id), name, oneLine(feature.name, 80) || feature.id, of.get(featureFilter(feature.id)) ?? []))
+      const loose = of.get(projectFilter(project))
+      return [
+        ...features.filter((row) => !finished(row)),
+        ...features.filter(finished),
+        ...(loose ? [filterRow(projectFilter(project), name, NO_FEATURE, loose)] : []),
+      ]
+    })
+  return [filterRow(EVERY, '', ALL_TASKS, live), ...projects]
+}
+
+/**
+ * The sidebar's rows, which every viewer of the door shares, with their
+ * progress. The row at the top makes a feature in the project that the viewer
+ * shows, or in one that it chooses.
  */
 export function boardNav(rows: readonly FilterRow[]): ExtensionDoorNav {
-  const items = rows.map((row) => ({ id: row.key, label: row.name, detail: row.words }))
+  const items = rows.map(({ key, section, name, words, progress }) => ({
+    id: key,
+    label: name,
+    detail: words,
+    progress: { done: progress.done, inReview: progress.inReview, inProgress: progress.inProgress, remaining: progress.remaining },
+    ...(section ? { section } : {}),
+  }))
   return { items: items.slice(0, NAV_MAX_ROWS), create: { label: NEW_FEATURE } }
 }
 
@@ -205,10 +244,9 @@ export function projectOfFilter(filter: string, state: Pick<BoardState, 'rows' |
   return null
 }
 
-/** Whether a filter still shows something that the board knows. A feature's filter, which an older board stored, is no longer a row. */
+/** Whether a filter is still a row of the sidebar. */
 export function filterKnown(filter: string, state: Pick<BoardState, 'rows' | 'features' | 'projects'>): boolean {
-  if (filter === EVERY) return true
-  return filter.startsWith('p:') && projectOfFilter(filter, state) !== null
+  return filterRows(state).some((row) => row.key === filter)
 }
 
 function cardOf(row: TaskRow, filters: string[], state: BoardState, featureNames: ReadonlyMap<string, string>, projectName: string | undefined, locale: string): CardModel {
@@ -323,11 +361,11 @@ export function boardModel(state: BoardState, filters: Iterable<string>, caps: C
     ]
   }
   const { cli, maxAgents } = state.settings
-  const rows = filterRows(state)
+  const projects = projectOptions(state)
   return {
-    nav: boardNav(rows),
-    projects: rows.filter((row) => row.key !== EVERY).map((row) => ({ value: row.project, label: row.name })),
-    addTo: rows.filter((row) => row.key !== EVERY).map((row) => ({ value: row.project, label: `Add to ${row.name}` })),
+    nav: boardNav(filterRows(state)),
+    projects,
+    addTo: projects.map(({ value, label }) => ({ value, label: `Add to ${label}` })),
     lanes,
     settings: {
       hasCli: Boolean(cli),
@@ -386,7 +424,7 @@ export const ARCHIVE_BUDGET = 20 * 1024
 
 /** What the archive says when the filter shows no archived task. */
 function noneArchivedWords(filter: string): string {
-  if (filter.startsWith('p:')) return 'No task of this project is archived.'
+  if (filter.startsWith('p:')) return 'No task without a feature is archived.'
   if (filter.startsWith('f:')) return 'No task of this feature is archived.'
   return 'No task is archived.'
 }
