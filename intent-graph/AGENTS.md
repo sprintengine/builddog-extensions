@@ -23,6 +23,7 @@ signature. What the extension is for is in `IDEA.md`.
 | `extension/src/items.ts` | Turns steps, messages, replies and sub-agents into timeline items |
 | `extension/src/window.ts` | Which part of a long chat is drawn, within the limits |
 | `extension/src/detail.ts`, `diff.ts` | What opens for an item, cut to size, and an edit as a diff |
+| `extension/src/quote.ts` | The words that Quote puts in the chat's message box |
 | `extension/src/titles.ts` | Short titles that a model writes, when the setting is on |
 | `extension/src/text.ts`, `size.ts` | Small helpers for words and for measuring data |
 | `extension/src/graph.check.ts` | The states that `npm run check` opens the panel in |
@@ -61,8 +62,9 @@ npm run pack         # the folder to publish
 - `view` says which chat the panel was opened beside, and `leave` says when a
   viewer goes. A chat is followed for a few seconds after the last viewer went,
   which outlasts a connection that drops.
-- `itemActions` in `layout.ts` is the one place for the buttons that act on
-  the open item. It is empty until the SDK has the calls that they need.
+- "Show in chat" and "Quote" run in the client where the person presses, so
+  the ids and the text are in the viewer's `/view`. BuildDog refuses a quote
+  that is too long whole, so `quote.ts` cuts it to both of its limits.
 
 ## Rules
 

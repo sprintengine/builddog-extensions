@@ -167,6 +167,37 @@ test('a pressed step shows its words and calls, and an opened call its input and
   its.close()
 })
 
+test('an open item is shown in the chat, and quoted there however long it is', async () => {
+  const its = await setup({
+    chat: {
+      turns: [turn('t1', { startedAt: T0 })],
+      messages: [message('m1', '', { images: 1, at: at(1) })],
+      steps: [
+        step('c1', { said: 'I keep the draft.', summary: 'Edited 2 files', startedAt: at(2) }),
+        step('c2', { said: 'many words '.repeat(2_000), summary: 'Read 1 file', startedAt: at(3) }),
+        step('c3', { said: '草稿在离开时保存。'.repeat(1_500), summary: 'Read 1 file', startedAt: at(4) }),
+        step('c4', { said: '🐶'.repeat(8_000), summary: 'Read 1 file', startedAt: at(5) }),
+      ],
+    },
+  })
+  const view = await its.drawn()
+  for (const id of ['c1', 'c2', 'c3', 'c4']) {
+    await view.selectItem({ type: 'Timeline' }, `s:${id}`)
+    await view.press({ role: 'button', text: 'Show in chat' })
+    await view.press({ role: 'button', text: 'Quote' })
+  }
+  assert.deepEqual(view.openedChats, ['c1', 'c2', 'c3', 'c4'].map((item) => ({ id: 'chat-1', workspaceId: 'ws-app', item })))
+  assert.deepEqual(view.chatQuotes[0], { id: 'chat-1', workspaceId: 'ws-app', text: 'I keep the draft.\n\nEdited 2 files' })
+  assert.equal(view.chatQuotes.length, 4)
+  assert.ok(view.chatQuotes.slice(1).every(({ text }) => text.length > 3_000 && text.endsWith('…\n\nRead 1 file')))
+  await view.selectItem({ type: 'Timeline' }, 'm:m1')
+  assert.ok(view.find({ role: 'button', text: 'Show in chat' }))
+  assert.equal(view.find({ role: 'button', text: 'Quote' }), null, 'a picture has no words to quote')
+  assert.deepEqual([view.errors, view.warnings, view.refusals], [[], [], []])
+  await view.close()
+  its.close()
+})
+
 test('a sub-agent opens to what it came back with', async () => {
   const its = await setup({ chat: { turns: [turn('t1', { startedAt: T0 })], steps: [step('c1')], lanes: [lane('L', { stepId: 'c1', name: 'Trace the save path', reply: 'Leaving cancels the save.' })] } })
   const view = await its.drawn()

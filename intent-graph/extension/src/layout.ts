@@ -18,7 +18,6 @@ import {
   Select,
   Skeleton,
   Stack,
-  type SurfaceNode,
   Text,
   Timeline,
 } from '@builddog/extension-sdk/surfaces'
@@ -73,12 +72,25 @@ const chat = Stack({
   ],
 })
 
-/**
- * The place for what a person can do with the open item, above its words:
- * "Show in chat" and "Quote". Both need calls that the SDK does not have yet,
- * so it is empty, and nothing is drawn for it.
- */
-const itemActions: SurfaceNode[] = []
+/** Both run where the person presses, so what they name is in the viewer's data. */
+const itemActions = Row({
+  gap: 'sm',
+  children: [
+    Button({
+      text: 'Show in chat',
+      variant: 'outline',
+      size: 'sm',
+      onPress: call('openChat', { id: bind('/view/chat'), workspaceId: bind('/view/workspace'), item: bind('/view/detail/item') }),
+    }),
+    Button({
+      text: 'Quote',
+      variant: 'outline',
+      size: 'sm',
+      visible: bind('/view/detail/hasQuote'),
+      onPress: call('quoteInChat', { id: bind('/view/chat'), workspaceId: bind('/view/workspace'), text: bind('/view/detail/quote') }),
+    }),
+  ],
+})
 
 const code = (path: string, language: SurfaceNodeLanguage) =>
   CodeView({ code: bind(`/view/detail/io/${path}`), language, wrap: true, maxHeight: 'md' })
@@ -103,7 +115,7 @@ const detail = Drawer({
     Stack({
       gap: 'lg',
       children: [
-        ...(itemActions.length > 0 ? [Row({ gap: 'sm', children: itemActions })] : []),
+        itemActions,
         Text({ text: bind('/view/detail/problem'), tone: 'danger', visible: bind('/view/detail/hasProblem') }),
         Markdown({ content: bind('/view/detail/words'), visible: bind('/view/detail/hasWords') }),
         Text({ text: 'The rest is in the chat.', muted: true, size: 'sm', visible: bind('/view/detail/wordsCut') }),

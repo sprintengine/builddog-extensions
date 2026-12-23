@@ -6,6 +6,7 @@ import type { ActivityCall, ActivityStepDetail, ActivityStepItems } from '@build
 
 import { editDiff } from './diff'
 import { refOf, STOPPED, wordsOf } from './items'
+import { quoteOf } from './quote'
 import { measure } from './size'
 import { cut, lineCounts, plain, plural, shortPath } from './text'
 
@@ -34,7 +35,11 @@ export type OpenCall = {
 }
 
 export type Detail = {
+  /** The id that the chat knows the item by. */
+  item: string
   title: string
+  quote: string
+  hasQuote: boolean
   words: string
   hasWords: boolean
   wordsCut: boolean
@@ -62,7 +67,10 @@ export const noted = (note: string): OpenCall => ({ ...NOTHING_OPEN, note, hasNo
 
 /** The detail of nothing, which a view starts with, since a closed drawer is checked too. */
 export const NO_DETAIL: Detail = {
+  item: '',
   title: 'Step',
+  quote: '',
+  hasQuote: false,
   words: '',
   hasWords: false,
   wordsCut: false,
@@ -105,6 +113,8 @@ function withWords(detail: Detail, words: string | undefined, wasCut: boolean): 
   return { ...detail, words: cut(text, WORDS_MAX), hasWords: text !== '', wordsCut: text !== '' && (wasCut || text.length > WORDS_MAX) }
 }
 
+const withQuote = (detail: Detail, quote: string): Detail => ({ ...detail, quote, hasQuote: quote !== '' })
+
 const withProblem = (detail: Detail, problem: string | undefined): Detail =>
   problem ? { ...detail, problem: cut(problem, 2_000), hasProblem: true } : detail
 
@@ -112,11 +122,12 @@ const withProblem = (detail: Detail, problem: string | undefined): Detail =>
 export function detailOf(held: ActivityStepItems, key: string, open: string | null = null, io = NOTHING_OPEN): Detail | null {
   const ref = refOf(key)
   if (!ref) return null
+  const none = { ...NO_DETAIL, item: ref.id }
   if (ref.type === 'message') {
     const message = held.messages.find((each) => each.id === ref.id)
     if (!message) return null
     const text = message.text || (message.images ? plural(message.images, 'picture') : '')
-    return withWords({ ...NO_DETAIL, title: 'Your message' }, text, message.textCut === true)
+    return withQuote(withWords({ ...none, title: 'Your message' }, text, message.textCut === true), quoteOf(message.text.trim()))
   }
   if (ref.type === 'turn') {
     const turn = held.turns.find((each) => each.id === ref.id)
@@ -126,7 +137,7 @@ export function detailOf(held: ActivityStepItems, key: string, open: string | nu
       turn.state === 'failed' ? 'The agent could not finish' : turn.state === 'interrupted' && !turn.steered ? STOPPED : running ? 'Now' : 'Reply'
     const words = turn.reply ?? (running ? turn.thought : undefined)
     return withProblem(
-      withWords({ ...NO_DETAIL, title }, words, turn.reply === undefined ? turn.thoughtCut === true : turn.replyCut === true),
+      withQuote(withWords({ ...none, title }, words, turn.reply === undefined ? turn.thoughtCut === true : turn.replyCut === true), quoteOf((words ?? '').trim())),
       turn.state === 'failed' ? turn.error : undefined,
     )
   }
@@ -136,7 +147,7 @@ export function detailOf(held: ActivityStepItems, key: string, open: string | nu
     const title = plain(lane.name ?? '') || plain(lane.kind ?? '') || 'Sub-agent'
     const silent = lane.state === 'running' ? 'It has not reported back yet.' : 'It ended without a reply.'
     return withProblem(
-      withWords({ ...NO_DETAIL, title }, lane.reply ?? (lane.error ? undefined : silent), lane.replyCut === true),
+      withQuote(withWords({ ...none, title }, lane.reply ?? (lane.error ? undefined : silent), lane.replyCut === true), quoteOf((lane.reply ?? '').trim())),
       lane.error,
     )
   }
@@ -144,14 +155,17 @@ export function detailOf(held: ActivityStepItems, key: string, open: string | nu
   const step = held.steps.find((each) => each.id === ref.id)
   if (!step) return null
   const cutWords = step.said === undefined ? step.thoughtCut === true : step.saidCut === true
-  const detail = withWords({ ...NO_DETAIL, title: plain(step.summary) || 'Worked' }, wordsOf(step), cutWords)
+  const words = wordsOf(step)
+  const title = plain(step.summary) || 'Worked'
+  const detail = withQuote(withWords({ ...none, title }, words, cutWords), quoteOf((words ?? '').trim(), title))
   // The open call is always among the ones that are listed.
   const rows: CallRow[] = []
+  const room = Math.min(CALLS_MAX, DETAIL_MAX - IO_ROOM - measure(detail))
   let size = 0
   for (const call of step.calls) {
     const row = callRow(call, call.id === open)
     size += measure(row)
-    if (rows.length >= CALLS_COUNT || size > CALLS_MAX) break
+    if (rows.length >= CALLS_COUNT || size > room) break
     rows.push(row)
   }
   const left = step.calls.length - rows.length

@@ -44,6 +44,9 @@ test('messages, replies and sub-agents show their whole text', () => {
   assert.equal(detailOf(held, 't:f')?.problem, 'It broke.')
   assert.deepEqual([detailOf(held, 'l:l')?.title, detailOf(held, 'l:l')?.words], ['Trace it', 'Found it.'])
   assert.equal(detailOf(held, 'l:r')?.words, 'It has not reported back yet.')
+  assert.deepEqual(['m:m', 'm:p', 't:t', 't:f', 'l:l', 'l:r'].map((key) => [detailOf(held, key)?.item, detailOf(held, key)?.quote]), [
+    ['m', 'All of it'], ['p', ''], ['t', 'Long reply'], ['f', ''], ['l', 'Found it.'], ['r', ''],
+  ], 'only what somebody wrote is quoted')
   assert.equal(detailOf(held, 's:none'), null)
   assert.equal(detailOf(held, 'nonsense'), null)
 })

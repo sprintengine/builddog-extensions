@@ -29,6 +29,11 @@ came out. An edit is shown as a diff when the agent's input allows it. Press a
 message, a reply or a sub-agent to read its full text. Text that is too long
 for the panel is cut, and the panel says so.
 
+**Show in chat** takes the chat to the place where the open item happened.
+**Quote** puts its words in the chat's message box as a quote, with a line of
+what the agent did, for you to add to and send. It quotes only what you or an
+agent wrote, and never what a tool gave back.
+
 When a workspace has several chats, a list at the top chooses one. It starts
 with the chat that you opened the panel beside. When BuildDog cannot tell which
 one that is, it starts with the chat that was active most recently.
@@ -58,7 +63,7 @@ stay as the title.
 | `agents:generate` | To ask a model for short titles, only while the setting is on |
 
 The extension follows a chat only while somebody has the panel open on it. It
-changes nothing in a chat. A paired device sees the panel only when it is
+sends nothing to a chat: a quote waits in the message box until you send it. A paired device sees the panel only when it is
 allowed to read conversations.
 
 It needs BuildDog 0.15.0 or newer. An older one is told so in the panel.
