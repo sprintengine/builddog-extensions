@@ -69,7 +69,8 @@ BuildDog loads the files in `extension/` as they are; nothing is compiled.
   topic, section "A surface door".
 - A door belongs to no workspace, so it has one shared model, under the
   workspace id null. The sidebar's rows are in that model at `/nav`
-  (`boardNav` in `src/board.ts`). A press on a row selects it in the viewer at
+  (`boardNav` in `src/board.ts`): All tasks, then each project's features in
+  a section of the project's name, each with its `progress`. A press on a row selects it in the viewer at
   `/view/nav/selected` and reaches the worker as `nav.select`, which is a view
   action, so a viewer that may only look can choose a row too. The row at the
   top of the list sends `nav.create`, which opens the dialog for a new
