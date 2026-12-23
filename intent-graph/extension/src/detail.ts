@@ -200,13 +200,17 @@ const MAIN_FIELDS = [
 function inputOf(input: unknown): { text: string; language: string } {
   if (input === null || input === undefined) return { text: '', language: 'text' }
   if (typeof input === 'string') return { text: input, language: 'text' }
-  if (isObject(input))
+  if (isObject(input)) {
     for (const [field, language] of MAIN_FIELDS) {
       const value = input[field]
       if (typeof value === 'string' && value) return { text: value, language }
       if (Array.isArray(value) && value.length > 0 && value.every((part) => typeof part === 'string'))
         return { text: value.join(' '), language }
     }
+    // A sub-agent hands its report back as the only field of a call, and JSON would put all its lines in one.
+    const [only, ...others] = Object.values(input)
+    if (typeof only === 'string' && others.length === 0) return { text: only, language: 'text' }
+  }
   return Object.keys(input as object).length === 0 ? { text: '', language: 'text' } : { text: JSON.stringify(input, null, 2), language: 'json' }
 }
 

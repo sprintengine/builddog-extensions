@@ -86,5 +86,7 @@ test('a call shows its input and output as they read best', () => {
   assert.deepEqual([run.input, run.inputLanguage, run.output, run.isCut], ['npm test', 'shell', 'ok', false])
   const tool = openCall(call('3', { kind: 'mcp' }), { ...ok, input: { id: 1 }, output: [{ type: 'text', text: 'hello' }] }, 9_000)
   assert.deepEqual([tool.input, tool.inputLanguage, tool.output], ['{\n  "id": 1\n}', 'json', 'hello'])
+  const report = openCall(call('5', { kind: 'other' }), { ...ok, input: { message: 'Two uses:\n- a.ts\n- b.ts' }, output: null }, 9_000)
+  assert.deepEqual([report.input, report.inputLanguage], ['Two uses:\n- a.ts\n- b.ts', 'text'])
   assert.equal(openCall(call('4'), { ...ok, input: {}, output: null }, 9_000).note, 'This call has nothing to show.')
 })
