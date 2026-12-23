@@ -25,9 +25,9 @@ test('a step shows its words whole and each call with its files', () => {
   const detail = detailOf(held, 's:a')
   assert.equal(detail?.title, 'Edited 3 files')
   assert.equal(detail?.words, 'I save the draft **as the chat closes**.')
-  assert.deepEqual(detail?.calls.map((each) => [each.title, each.line, each.files]), [
+  assert.deepEqual(detail?.calls.map((each) => [each.title, each.line, each.files.map((file) => file.text).join('\n')]), [
     ['Edited draft.ts', '+4 −1', ''],
-    ['Edited 2 files', '', 'src/a.ts  +2\n…/acme/src/b.ts  −3'],
+    ['Edited 2 files', '', 'src/a.ts +2\n…/acme/src/b.ts −3'],
     ['Ran npm test', 'failed', ''],
   ])
 })

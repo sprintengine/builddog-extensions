@@ -4,6 +4,7 @@
 import {
   action,
   bind,
+  Box,
   Button,
   Callout,
   CodeView,
@@ -121,7 +122,11 @@ const detail = Drawer({
                   onChange: action('call.open', { context: { call: bind('id') } }),
                   children: [openedCall],
                 }),
-                Text({ text: bind('files'), muted: true, size: 'sm', visible: bind('hasFiles') }),
+                Box({
+                  paddingX: 'lg',
+                  visible: bind('hasFiles'),
+                  children: [Stack({ gap: 'xs', children: each('files', 'id', Text({ text: bind('text'), muted: true, size: 'sm' })) })],
+                }),
               ],
             }),
           ),

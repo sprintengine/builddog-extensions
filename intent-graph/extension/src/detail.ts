@@ -19,7 +19,7 @@ const FILES_SHOWN = 8
 /** The least that an open call's input and output have together. */
 const IO_ROOM = 9_000
 
-export type CallRow = { id: string; title: string; line: string; files: string; hasFiles: boolean; open: boolean }
+export type CallRow = { id: string; title: string; line: string; files: { id: string; text: string }[]; hasFiles: boolean; open: boolean }
 
 /** The open call's input and output, or the sentence that stands in for them. */
 export type OpenCall = {
@@ -87,14 +87,14 @@ function callRow(call: ActivityCall, open: boolean): CallRow {
   const named = call.files.length === 1 && call.summary.includes(call.files[0]?.path.split(/[\\/]/u).at(-1) ?? '\n')
   const files = call.files
     .slice(0, FILES_SHOWN)
-    .map((file) => [shortPath(file.path), call.files.length > 1 ? lineCounts(file.added, file.removed) : ''].filter(Boolean).join('  '))
+    .map((file) => [shortPath(file.path), call.files.length > 1 ? lineCounts(file.added, file.removed) : ''].filter(Boolean).join(' '))
   if (call.files.length > FILES_SHOWN) files.push(`and ${plural(call.files.length - FILES_SHOWN, 'more file', 'more files')}`)
   return {
     id: call.id,
     title: cut(call.summary || call.name || 'Call', 160),
     line: [STATUS[call.status] || (call.failed ? 'failed' : ''), lineCounts(call.added, call.removed)].filter(Boolean).join(', '),
     // One file that the summary names already is not named twice.
-    files: named ? '' : files.join('\n'),
+    files: named ? [] : files.map((text, index) => ({ id: String(index), text })),
     hasFiles: !named && files.length > 0,
     open,
   }
