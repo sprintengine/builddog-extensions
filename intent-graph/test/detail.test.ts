@@ -67,6 +67,21 @@ test('the largest detail fits a view, and says what it leaves out', () => {
   assert.ok(measure(whole) <= DETAIL_MAX, `${measure(whole)}`)
 })
 
+test('a long output that is open is cut again as its step gains calls', () => {
+  const calls = Array.from({ length: 60 }, (_, index) => call(`call-${index}`, { summary: 'x'.repeat(160) }))
+  const heldWith = (count: number) => items({ steps: [step('a', { said: 'I run the tests.', calls: calls.slice(0, count) })] })
+  const first = detailOf(heldWith(1), 's:a', 'call-0')
+  assert.ok(first)
+  const io = openCall(calls[0] as (typeof calls)[0], { ...ok, input: { command: 'npm test' }, output: `${'o'.repeat(50_000)}the end` }, ioRoom(first))
+  assert.deepEqual(detailOf(heldWith(1), 's:a', 'call-0', io)?.io, io, 'nothing more is cut while it fits')
+  for (const count of [2, 10, 30, 60]) {
+    const detail = detailOf(heldWith(count), 's:a', 'call-0', io)
+    assert.ok(measure(detail) <= DETAIL_MAX, `${count} calls: ${measure(detail)}`)
+    assert.ok(detail?.io.output.endsWith('the end'))
+    assert.equal(detail?.io.input, 'npm test')
+  }
+})
+
 test('an edit is a diff, whichever way its agent words it', () => {
   assert.equal(changedLines('a\nb\nc\n', 'a\nB\nc\n'), ' a\n-b\n+B\n c')
   assert.equal(editDiff({ file_path: 'a.ts', old_string: 'one', new_string: 'two' }), '-one\n+two')

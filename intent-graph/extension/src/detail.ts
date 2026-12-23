@@ -170,18 +170,13 @@ export function detailOf(held: ActivityStepItems, key: string, open: string | nu
   }
   const left = step.calls.length - rows.length
   const more = left > 0 ? `${plural(left, 'more call is', 'more calls are')} not shown here.` : ''
-  return {
-    ...detail,
-    calls: rows,
-    hasCalls: rows.length > 0,
-    more,
-    hasMore: left > 0,
-    io: rows.some((row) => row.open) ? io : NOTHING_OPEN,
-  }
+  const listed = { ...detail, calls: rows, hasCalls: rows.length > 0, more, hasMore: left > 0 }
+  // The open call was cut to the room that was left when it was read, and the step may have gained calls since.
+  return { ...listed, io: rows.some((row) => row.open) ? cutCall(io, ioRoom(listed)) : NOTHING_OPEN }
 }
 
 /** The room that an open call's input and output have, in what the rest of the detail leaves. */
-export const ioRoom = (detail: Detail): number =>
+export const ioRoom = (detail: Omit<Detail, 'io'>): number =>
   Math.max(IO_ROOM, DETAIL_MAX - measure({ ...detail, io: NOTHING_OPEN }) - 256)
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -238,19 +233,16 @@ export function openCall(call: ActivityCall, detail: ActivityStepDetail, room: n
   const input = diff === null ? inputOf(detail.input) : { text: diff, language: 'diff' }
   const output = diff !== null && detail.status === 'ok' ? '' : outputOf(detail.output).trimEnd()
   if (!input.text && !output) return noted('This call has nothing to show.')
+  const whole = { input: input.text, inputLanguage: input.language, hasInput: input.text !== '', output, hasOutput: output !== '' }
+  return cutCall({ ...NOTHING_OPEN, ...whole, isCut: detail.cut }, room)
+}
+
+/** An open call's input and output, cut to `room` when they do not fit in it. */
+function cutCall(io: OpenCall, room: number): OpenCall {
   // The names of the fields take some of the room.
   const free = room - 256
-  const forInput = Math.max(free - output.length, Math.floor(free / 2))
-  const shownInput = input.text.length > forInput ? `${input.text.slice(0, forInput - 2).trimEnd()}\n…` : input.text
-  const shownOutput = ends(output, free - shownInput.length)
-  return {
-    note: '',
-    hasNote: false,
-    input: shownInput,
-    inputLanguage: input.language,
-    hasInput: shownInput !== '',
-    output: shownOutput,
-    hasOutput: shownOutput !== '',
-    isCut: detail.cut || shownInput !== input.text || shownOutput !== output,
-  }
+  if (io.input.length + io.output.length <= free) return io
+  const forInput = Math.max(free - io.output.length, Math.floor(free / 2))
+  const input = io.input.length > forInput ? `${io.input.slice(0, forInput - 2).trimEnd()}\n…` : io.input
+  return { ...io, input, output: ends(io.output, free - input.length), isCut: true }
 }
