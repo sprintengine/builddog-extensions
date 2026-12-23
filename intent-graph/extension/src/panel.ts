@@ -11,6 +11,7 @@
 import { AsyncResource } from 'node:async_hooks'
 
 import type {
+  ActivityCall,
   ActivityChatRef,
   ActivityChatSummary,
   ActivityStepItems,
@@ -81,6 +82,10 @@ type Viewer = {
   open: boolean
   call: string | null
   io: OpenCall
+  /** The status that the open call had when it was last read. */
+  readAs: ActivityCall['status'] | null
+  /** Counts the reads, so that only the answer to the last one is shown. */
+  reads: number
   /** The detail as it was last sent. */
   sent: string
 }
@@ -200,7 +205,7 @@ export function createGraphPanel(options: GraphOptions): GraphPanel {
   function viewerOf(room: Room, id: string): Viewer {
     let viewer = room.viewers.get(id)
     if (!viewer) {
-      viewer = { chat: null, item: null, open: false, call: null, io: NOTHING_OPEN, sent: '' }
+      viewer = { chat: null, item: null, open: false, call: null, io: NOTHING_OPEN, readAs: null, reads: 0, sent: '' }
       room.viewers.set(id, viewer)
     }
     return viewer
@@ -392,9 +397,41 @@ export function createGraphPanel(options: GraphOptions): GraphPanel {
   function drawDetail(room: Room, id: string, viewer: Viewer): void {
     const follow = viewer.chat === null ? undefined : room.follows.get(viewer.chat)
     if (!follow || !viewer.open || viewer.item === null) return
+    // A call that was read while it ran had no output yet, so it is read once more when it has ended. That is the
+    // worker's own work and not the viewer's: `view` turned away a viewer that may not read chats.
+    const call = callOf(follow, viewer.item, viewer.call)
+    if (call && viewer.readAs === 'running' && call.status !== 'running') own(() => void readCall(room, id, viewer, follow, call))
     const detail = detailOf(follow.held, viewer.item, viewer.call, viewer.io)
     // What the agent was saying becomes the words of its next step: the person goes on reading it here.
     if (detail) sendDetail(id, viewer, detail)
+  }
+
+  const callOf = (follow: Follow, item: string | null, id: unknown): ActivityCall | undefined => {
+    const ref = item === null ? null : refOf(item)
+    return follow.held.steps.find((step) => step.id === ref?.id)?.calls.find((each) => each.id === id)
+  }
+
+  /** Reads the open call and shows it, unless the person opened something else or it was read again meanwhile. */
+  async function readCall(room: Room, id: string, viewer: Viewer, follow: Follow, call: ActivityCall): Promise<void> {
+    if (!activity) return
+    viewer.readAs = call.status
+    viewer.reads += 1
+    const { reads } = viewer
+    const read = await activity.stepDetail(follow.ref, call.id).catch(() => null)
+    if (viewer.reads !== reads || viewer.call !== call.id || !viewer.item) return
+    const detail = detailOf(follow.held, viewer.item, call.id)
+    viewer.io =
+      read?.ok && detail
+        ? openCall(call, read.detail, ioRoom(detail))
+        : noted(
+            read && !read.ok && read.code === 'not_found'
+              ? call.status === 'running'
+                ? 'This call is still running.'
+                : 'Nothing was kept of this call.'
+              : 'This call could not be read.',
+          )
+    viewer.sent = ''
+    drawDetail(room, id, viewer)
   }
 
   function sendDetail(id: string, viewer: Viewer, detail: Detail): void {
@@ -481,36 +518,17 @@ export function createGraphPanel(options: GraphOptions): GraphPanel {
       },
       'call.open': async (event) => {
         const at = pressed(event)
-        const id = event.context.call
-        const ref = at?.state.item ? refOf(at.state.item) : null
-        const call = at?.follow?.held.steps.find((step) => step.id === ref?.id)?.calls.find((each) => each.id === id)
+        const call = at?.follow && callOf(at.follow, at.state.item, event.context.call)
         if (!activity || !at?.follow || !at.state.item || !call) return event.edit.refuse(GONE)
         const { state, follow, room } = at
-        const again = () => {
-          // The viewer changed its own copy as it was pressed, so the detail goes out even when it is as it was.
-          state.sent = ''
-          drawDetail(room, event.viewer.id, state)
-        }
         const opens = event.context.$event === true
         // One call is open at a time, so that it has the room that a view leaves.
-        Object.assign(state, { call: opens ? call.id : null, io: opens ? noted('Reading…') : NOTHING_OPEN })
-        again()
-        if (!opens) return
+        Object.assign(state, { call: opens ? call.id : null, io: opens ? noted('Reading…') : NOTHING_OPEN, readAs: call.status })
+        // The viewer changed its own copy as it was pressed, so the detail goes out even when it is as it was.
+        state.sent = ''
+        drawDetail(room, event.viewer.id, state)
         // Asked for as the viewer, so that BuildDog checks what the viewer may read.
-        const read = await activity.stepDetail(follow.ref, call.id).catch(() => null)
-        if (state.call !== call.id || !state.item) return
-        const detail = detailOf(follow.held, state.item, call.id)
-        state.io =
-          read?.ok && detail
-            ? openCall(call, read.detail, ioRoom(detail))
-            : noted(
-                read && !read.ok && read.code === 'not_found'
-                  ? call.status === 'running'
-                    ? 'This call is still running.'
-                    : 'Nothing was kept of this call.'
-                  : 'This call could not be read.',
-              )
-        again()
+        if (opens) await readCall(room, event.viewer.id, state, follow, call)
       },
     },
   })

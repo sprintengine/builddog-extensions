@@ -167,6 +167,51 @@ test('a pressed step shows its words and calls, and an opened call its input and
   its.close()
 })
 
+test('a call that is opened while it runs shows its output once it ends', async () => {
+  const running = [call('c1', { kind: 'command', summary: 'Ran npm test', status: 'running' }), call('c2', { kind: 'command', summary: 'Ran npm run lint', status: 'running' })]
+  let asked = 0
+  let hold: Promise<void> | undefined
+  const its = await setup({
+    chat: { turns: [turn('t1', { startedAt: T0, state: 'running' })], steps: [step('c1', { state: 'running', calls: running })] },
+    beforeDetail: () => {
+      asked += 1
+      return hold
+    },
+  })
+  const input = { command: 'npm test' }
+  const kept = (id: string, output: string) => its.activity.setStepDetail(REF, id, { input, output, status: 'ok', cut: false })
+  const ends = (count: number) =>
+    its.activity.changeSteps(REF, items({ steps: [step('c1', { state: 'running', calls: running.map((each, index) => (index < count ? { ...each, status: 'ok' } : each)) })] }))
+  kept('c1', '')
+  kept('c2', '')
+  const view = await its.drawn()
+  await view.selectItem({ type: 'Timeline' }, 's:c1')
+  await view.toggle({ label: 'Ran npm test' })
+  assert.deepEqual([view.read('/view/detail/io/input'), view.read('/view/detail/io/hasOutput')], ['npm test', false])
+  kept('c1', '40 tests pass')
+  ends(1)
+  await until(() => view.read('/view/detail/io/output') === '40 tests pass', 'the output')
+
+  // The second read of a call answers late, after the person closed the item and opened another call.
+  await view.toggle({ label: 'Ran npm run lint' })
+  let answer = () => {}
+  hold = new Promise((resolve) => (answer = resolve))
+  asked = 0
+  kept('c2', 'no problems')
+  ends(2)
+  await until(() => asked === 1, 'the second read')
+  hold = undefined
+  await view.dismiss({ type: 'Drawer' })
+  await view.selectItem({ type: 'Timeline' }, 's:c1')
+  await view.toggle({ label: 'Ran npm test' })
+  answer()
+  await pause(40)
+  assert.deepEqual([view.read('/view/open'), view.read('/view/detail/io/output'), asked], [true, '40 tests pass', 2])
+  assert.deepEqual([view.errors, view.warnings, view.refusals], [[], [], []])
+  await view.close()
+  its.close()
+})
+
 test('an open item is shown in the chat, and quoted there however long it is', async () => {
   const its = await setup({
     chat: {

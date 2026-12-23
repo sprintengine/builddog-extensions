@@ -69,6 +69,8 @@ export function turns(count: number, words = 'I look at part'): ActivityStepItem
 export type SetupOptions = Pick<FakeMainHostOptions, 'capabilities' | 'appState' | 'storage' | 'services'> & {
   chat?: Partial<ActivityStepItems> | null
   worker?: WorkerOptions
+  /** Runs before each answer about a call, so that a test can hold one back. */
+  beforeDetail?: () => Promise<void> | void
 }
 
 export async function until<T>(read: () => T | null | undefined | false, what = 'what the test waits for'): Promise<T> {
@@ -83,14 +85,20 @@ export async function until<T>(read: () => T | null | undefined | false, what = 
 
 export const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-export async function setup({ chat = {}, worker, ...host }: SetupOptions = {}) {
+export async function setup({ chat = {}, worker, beforeDetail, ...host }: SetupOptions = {}) {
   const fake = createFakeMainHost({ manifest, ...host })
   const { activity } = fake.services
   if (chat) {
     activity.addChat({ ...REF, title: 'Drafts vanish', updatedAt: at(100) })
     activity.setSteps(REF, chat)
   }
-  const graph = createWorker(fake.host, { lingerMs: 60, drawMs: 5, gatherMs: 20, log: () => {}, ...worker })
+  const requireService: typeof fake.host.requireService = (token) => {
+    const service = fake.host.requireService(token) as { stepDetail?: (...given: unknown[]) => unknown }
+    const { stepDetail } = service
+    if (!beforeDetail || !stepDetail) return service as never
+    return { ...service, stepDetail: async (...given: unknown[]) => (await beforeDetail(), stepDetail(...given)) } as never
+  }
+  const graph = createWorker({ ...fake.host, requireService }, { lingerMs: 60, drawMs: 5, gatherMs: 20, log: () => {}, ...worker })
   const open = async (more: Partial<Parameters<typeof openSurface>[1]> = {}) => {
     const view = await openSurface(fake, { panelId: PANEL_ID, ...more })
     return Object.assign(view, {
