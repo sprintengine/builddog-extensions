@@ -21,7 +21,9 @@ and come back.
 The panel opens at the newest step. **Show earlier** at the top reads earlier
 turns. A panel draws at most 1,800 items at a time, so in a very long chat the
 earlier ones take the place of the newest, and **Show the latest** brings the
-newest back.
+newest back. In a chat of about 1,000 items or more, everybody who has the
+panel open on that chat is taken to the same part when one of them presses
+**Show earlier**.
 
 Press a step to read all of its words, then the calls that it made, with their
 files and the lines that changed. Open a call to read what went in and what
