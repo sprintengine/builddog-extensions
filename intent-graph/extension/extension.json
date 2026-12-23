@@ -1,0 +1,47 @@
+{
+  "$schema": "../node_modules/@builddog/extension-sdk/extension.schema.json",
+  "manifestVersion": 1,
+  "id": "intent-graph",
+  "version": "0.1.0",
+  "engines": {
+    "studio": ">=0.15.0"
+  },
+  "tier": "worker",
+  "name": "Intent graph",
+  "description": "Shows what a chat's agent did and why, step by step as it happens, in a panel beside the chat.",
+  "icon": "assets/intent-graph.svg",
+  "license": "MIT",
+  "repository": "https://github.com/sprintengine/builddog-extensions",
+  "permissions": [
+    "conversation:read",
+    "settings:own",
+    "storage:own",
+    "agents:generate"
+  ],
+  "main": "src/main.ts",
+  "background": true,
+  "contributes": {
+    "panels": [
+      {
+        "id": "graph",
+        "title": "Intent graph",
+        "icon": "branch",
+        "ui": "surface"
+      }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      }
+    ],
+    "settings": [
+      {
+        "key": "shortTitles",
+        "title": "Write short titles with a model",
+        "description": "Sends what the agent wrote before each finished step to the model that you chose for text generation, which writes a short title for it. This uses some of your plan. While it is off, each title is the agent's own words.",
+        "type": "boolean",
+        "default": false
+      }
+    ]
+  }
+}
