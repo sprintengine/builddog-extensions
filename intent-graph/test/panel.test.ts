@@ -1,0 +1,189 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { KNOWN } from './known'
+import { at, call, items, lane, message, pause, REF, setup, step, T0, turn, turns, until } from './harness'
+
+test('the panel shows the chat’s steps, and stands at the newest', async () => {
+  const its = await setup({ chat: turns(2) })
+  const view = await its.drawn()
+  assert.deepEqual(view.shown()?.items.map((item) => item.title), [
+    'Check part 1', 'I look at part 1.', 'Part 1 is fine.', 'Check part 2', 'I look at part 2.', 'Part 2 is fine.',
+  ])
+  assert.ok(view.timeline())
+  assert.equal(view.read('/view/item'), 't:t2')
+  assert.equal(view.read('/view/open'), false, 'nothing opens by itself')
+  assert.equal(view.find({ type: 'Select' }), null, 'one chat needs no choice')
+  assert.equal(view.find({ text: 'Show earlier' }), null)
+  assert.deepEqual([view.errors, view.warnings, its.fake.undeclared], [[], [], []])
+  await view.close()
+  its.close()
+})
+
+test('what the agent does next joins the timeline as it happens', async () => {
+  const its = await setup({ chat: turns(1) })
+  const view = await its.drawn()
+  const running = { turnId: 't2', startedAt: at(21), said: 'I run the tests.', summary: 'Running npm test', state: 'running' as const }
+  its.activity.changeSteps(REF, items({ turns: [turn('t2', { state: 'running', startedAt: at(20) })], messages: [message('m2', 'Go on', { turnId: 't2', at: at(20) })], steps: [step('c2', running)] }))
+  await until(() => view.shown()?.items.at(-1)?.key === 's:c2')
+  assert.equal(view.shown()?.items.at(-1)?.state, 'running')
+  its.activity.changeSteps(REF, items({ steps: [step('c2', { ...running, state: 'done', summary: 'Ran npm test', failed: 1, endedAt: at(25) })] }))
+  await until(() => view.shown()?.items.at(-1)?.state === 'done')
+  assert.equal(view.shown()?.items.at(-1)?.description, 'Ran npm test, 1 failed')
+  assert.equal(view.shown()?.items.length, 5)
+  await view.close()
+  its.close()
+})
+
+test('a chat is followed only while somebody has the panel open', async () => {
+  const its = await setup({ chat: turns(1) })
+  assert.deepEqual(its.graph?.followed(), [])
+  const one = await its.drawn()
+  const two = await its.drawn()
+  await one.close()
+  await pause(120)
+  assert.deepEqual(its.graph?.followed(), ['chat-1'])
+  await two.close()
+  await until(() => its.graph?.followed().length === 0, 'the follow to end')
+  its.close()
+})
+
+test('earlier turns are loaded above, until there are none', async () => {
+  const its = await setup({ chat: turns(25) })
+  const view = await its.drawn()
+  assert.equal(view.shown()?.items.length, 30)
+  await view.press({ role: 'button', text: 'Show earlier' })
+  await until(() => view.shown()?.items.length === 60)
+  assert.equal(view.shown()?.items[0]?.title, 'Check part 6')
+  await view.press({ role: 'button', text: 'Show earlier' })
+  await until(() => view.shown()?.items.length === 75)
+  await view.settled()
+  assert.equal(view.find({ text: 'Show earlier' }), null)
+  await view.close()
+  its.close()
+})
+
+test('a chat too long for the panel keeps its newest steps, and earlier ones take their place', async () => {
+  const its = await setup({ chat: turns(60, 'long words '.repeat(20)), worker: { itemsRoom: 12_000 } })
+  const view = await its.drawn()
+  assert.equal(view.shown()?.items.at(-1)?.key, 't:t60')
+  const first = view.shown()?.items[0]?.key
+  await view.press({ role: 'button', text: 'Show earlier' })
+  await until(() => view.shown()?.items[0]?.key !== first)
+  for (let presses = 0; presses < 12 && view.find({ text: 'Show earlier' }); presses += 1) {
+    const before = view.shown()?.items[0]?.key
+    await view.press({ role: 'button', text: 'Show earlier' })
+    await until(() => view.shown()?.items[0]?.key !== before)
+    await view.settled()
+  }
+  assert.equal(view.shown()?.items[0]?.key, 'm:m1')
+  await view.press({ role: 'button', text: 'Show the latest' })
+  await until(() => view.shown()?.items.at(-1)?.key === 't:t60')
+  assert.deepEqual([view.errors, view.refusals], [[], []])
+  await view.close()
+  its.close()
+})
+
+test('a chat of the largest size stays within what a panel may send', async () => {
+  const its = await setup({ chat: { ...turns(5), steps: Array.from({ length: 3_000 }, (_, n) => step(`c${n}`, { turnId: 't5', said: 'many words '.repeat(60), startedAt: at(52 + n) })) } })
+  const view = await its.drawn()
+  assert.ok((view.shown()?.items.length ?? 0) > 400)
+  assert.deepEqual([view.errors, view.warnings], [[], []])
+  await view.close()
+  its.close()
+})
+
+test('several chats are offered, the most recently active first, and each viewer chooses its own', async () => {
+  const its = await setup({ chat: turns(1) })
+  its.activity.addChat({ workspaceId: 'ws-app', agentId: 'chat-2', title: 'Name the errors', updatedAt: at(500) })
+  its.activity.setSteps({ workspaceId: 'ws-app', agentId: 'chat-2' }, turns(2))
+  const one = await its.drawn()
+  const two = await its.drawn()
+  assert.equal(one.read('/view/chat'), 'chat-2')
+  await one.select({ type: 'Select' }, 'chat-1')
+  await until(() => one.shown()?.drawn && one.read('/view/item') === 't:t1')
+  assert.equal(one.shown()?.items.length, 3)
+  assert.equal(two.read('/view/chat'), 'chat-2')
+  assert.deepEqual(its.graph?.followed().sort(), ['chat-1', 'chat-2'])
+  await one.close()
+  await two.close()
+  its.close()
+})
+
+test('a pressed step shows its words and calls, and an opened call its input and output', async () => {
+  const its = await setup({
+    chat: {
+      turns: [turn('t1', { startedAt: at(0), state: 'running' })],
+      steps: [step('c1', { said: 'I keep the draft.', summary: 'Edited 2 files', calls: [call('c1', { kind: 'file_edit', summary: 'Edited draft.ts' }), call('c2', { kind: 'command', summary: 'Ran npm test' })] })],
+    },
+  })
+  its.activity.setStepDetail(REF, 'c1', { input: { old_string: 'cancel()', new_string: 'flush()' }, output: 'ok', status: 'ok', cut: false })
+  const view = await its.drawn()
+  await view.selectItem({ type: 'Timeline' }, 's:c1')
+  assert.equal(view.read('/view/open'), true)
+  assert.ok(view.find({ type: 'Markdown' }))
+  await view.toggle({ label: 'Edited draft.ts' })
+  assert.equal(view.find({ type: 'CodeView' })?.props.code, '-cancel()\n+flush()')
+  assert.equal(view.find({ type: 'CodeView' })?.props.language, 'diff')
+  // Another call opens in its place, and one that nothing was kept of says so.
+  await view.toggle({ label: 'Ran npm test' })
+  assert.deepEqual((view.read('/view/detail/calls') as { open: boolean }[]).map((each) => each.open), [false, true])
+  assert.ok(view.find({ text: 'Nothing was kept of this call.' }))
+  // The step gains a call while it is open.
+  its.activity.changeSteps(REF, items({ steps: [step('c1', { said: 'I keep the draft.', summary: 'Edited 3 files', calls: [call('c1'), call('c2'), call('c3', { summary: 'Read notes.md' })] })] }))
+  await until(() => (view.read('/view/detail/calls') as unknown[]).length === 3)
+  await view.dismiss({ type: 'Drawer' })
+  assert.equal(view.read('/view/open'), false)
+  // The same step opens again.
+  await view.selectItem({ type: 'Timeline' }, 's:c1')
+  assert.equal(view.read('/view/open'), true)
+  assert.deepEqual([view.errors, view.warnings, view.refusals], [[], [], []])
+  await view.close()
+  its.close()
+})
+
+test('a sub-agent opens to what it came back with', async () => {
+  const its = await setup({ chat: { turns: [turn('t1', { startedAt: T0 })], steps: [step('c1')], lanes: [lane('L', { stepId: 'c1', name: 'Trace the save path', reply: 'Leaving cancels the save.' })] } })
+  const view = await its.drawn()
+  await view.selectItem({ type: 'Timeline' }, 'l:L')
+  assert.equal(view.read('/view/detail/title'), 'Trace the save path')
+  assert.equal(view.read('/view/detail/words'), 'Leaving cancels the save.')
+  await view.close()
+  its.close()
+})
+
+test('a workspace with no chat says so, and shows a chat that starts', async () => {
+  const its = await setup({ chat: null })
+  const view = await its.open()
+  await until(() => view.find({ label: 'No chat here yet' }))
+  its.activity.addChat({ ...REF, title: 'New' })
+  await its.fake.events.fire('agent.status.changed', { workspaceId: 'ws-app', agentId: 'chat-1', where: 'chat', terminalId: null, title: 'New', state: 'working', failed: false, receivedAt: T0 })
+  await until(() => view.find({ label: 'Nothing done yet' }))
+  its.activity.setSteps(REF, turns(1))
+  await until(() => view.shown()?.drawn)
+  await view.close()
+  its.close()
+})
+
+test('a BuildDog that keeps no steps is asked to update', async () => {
+  const its = await setup({ capabilities: KNOWN.filter((name) => name !== 'activity-steps') })
+  const view = await its.open()
+  assert.ok(view.find({ label: 'This needs a newer BuildDog' }))
+  assert.deepEqual(its.graph?.followed(), [])
+  await view.close()
+  its.close()
+})
+
+test('a device that may not read chats is sent nothing, and one that may only look can use the panel', async () => {
+  const its = await setup({ chat: turns(12) })
+  await its.drawn()
+  await assert.rejects(its.open({ invoker: { clientId: 'phone-1', deviceName: 'A phone', grants: ['extension:read'] } }), /A phone may not read the chats/u)
+  const phone = await its.drawn({ invoker: { clientId: 'phone-2', deviceName: 'A phone', grants: ['extension:read', 'conversation:read'] } })
+  await phone.press({ role: 'button', text: 'Show earlier' })
+  await until(() => phone.shown()?.items.length === 36)
+  await phone.selectItem({ type: 'Timeline' }, 's:c12')
+  assert.equal(phone.read('/view/open'), true)
+  assert.deepEqual(phone.refusals, [])
+  await phone.close()
+  its.close()
+})

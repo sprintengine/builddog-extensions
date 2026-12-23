@@ -1,0 +1,27 @@
+{
+  "name": "intent-graph",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Intent graph: what a chat's agent did and why, step by step, beside the chat in BuildDog.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "biome lint",
+    "test": "builddog-extension test",
+    "validate": "builddog-extension validate extension",
+    "check": "npm run typecheck && npm run lint && npm test && builddog-extension check extension",
+    "dev": "builddog-extension dev watch extension --check",
+    "pack": "builddog-extension pack extension",
+    "keygen": "builddog-extension keygen --out \"~/.builddog/keys/intent-graph.key\""
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@builddog/extension-sdk": "file:vendor/builddog-extension-sdk-0.15.0.tgz",
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2"
+  },
+  "license": "MIT"
+}
