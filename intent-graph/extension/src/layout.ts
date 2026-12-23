@@ -133,7 +133,8 @@ const detail = Drawer({
                   description: bind('line'),
                   open: bind('open'),
                   onChange: action('call.open', { context: { call: bind('id') } }),
-                  children: [openedCall],
+                  // A closed row would hold the text too, and all the rows together would be too large to draw.
+                  children: [Stack({ visible: bind('open'), children: [openedCall] })],
                 }),
                 Box({
                   paddingX: 'lg',

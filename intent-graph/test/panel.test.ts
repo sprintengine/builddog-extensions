@@ -212,6 +212,27 @@ test('a call that is opened while it runs shows its output once it ends', async 
   its.close()
 })
 
+test('a long output stays readable in a step with many calls, and as the step gains them', async () => {
+  const calls = Array.from({ length: 30 }, (_, index) => call(`c${index}`, { kind: 'command', summary: `Ran part ${index}` }))
+  const stepOf = (count: number) => step('c0', { summary: 'Ran the tests', calls: calls.slice(0, count) })
+  // What is drawn is counted as JSON, where a quote and a backslash take two characters each.
+  for (const [text, before] of [['plain text ', 30], ['plain text ', 1], ['"\\', 30], ['"\\', 1]] as const) {
+    const its = await setup({ chat: { turns: [turn('t1', { startedAt: T0, state: 'running' })], steps: [stepOf(before)] } })
+    its.activity.setStepDetail(REF, 'c0', { input: { command: 'npm test' }, output: text.repeat(50_000), status: 'ok', cut: false })
+    const view = await its.drawn()
+    await view.selectItem({ type: 'Timeline' }, 's:c0')
+    await view.toggle({ label: 'Ran part 0' })
+    its.activity.changeSteps(REF, items({ steps: [stepOf(30)] }))
+    await until(() => (view.read('/view/detail/calls') as unknown[]).length === 30, 'every call')
+    await view.settled()
+    assert.deepEqual([view.errors, view.warnings], [[], []], `${before} calls at first`)
+    assert.ok(view.timeline(), 'the timeline is still drawn')
+    assert.equal(view.findAll({ type: 'CodeView' }).length, 2, 'only the open call holds its input and output')
+    await view.close()
+    its.close()
+  }
+})
+
 test('an open item is shown in the chat, and quoted there however long it is', async () => {
   const its = await setup({
     chat: {
