@@ -51,7 +51,7 @@ export type FooterPart =
   | { kind: 'agent'; cli: string; model?: string }
   | { kind: 'working'; label: string }
   | { kind: 'pull-request'; merged: boolean; label: string }
-  | { kind: 'text'; text: string }
+  | { kind: 'text'; text: string; namesFeature?: true }
   | { kind: 'mockup'; label: string }
   | { kind: 'since'; at: number; format: 'duration' | 'short' }
 
@@ -176,7 +176,7 @@ export function footerOf(row: TaskRow, context: CardContext): FooterPart[] {
   if (words) parts.push({ kind: 'text', text: words })
   else if (!url && row.lane === 'triage' && context.everyFeature && row.featureId) {
     const name = context.featureNames.get(row.featureId)
-    if (name) parts.push({ kind: 'text', text: oneLine(name, CARD_LINE_MAX) })
+    if (name) parts.push({ kind: 'text', text: oneLine(name, CARD_LINE_MAX), namesFeature: true })
   }
   if (row.mockup) parts.push({ kind: 'mockup', label: 'It links to a mock-up' })
   if (row.laneSince !== undefined) parts.push({ kind: 'since', at: row.laneSince, format: row.lane === 'done' ? 'short' : 'duration' })

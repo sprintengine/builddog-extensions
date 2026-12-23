@@ -100,7 +100,7 @@ export function createWorker(studio: MainHost, options: WorkerOptions = {}) {
   board.start()
   const stops: Array<() => void> = []
   if (chats) stops.push(chats.watch(undefined, () => board.chatsChanged()))
-  // The sidebar lists every open project, so it changes when a workspace opens or closes.
+  // A task can be added to every open project, so the door changes when a workspace opens or closes.
   if (studio.supports('events')) {
     for (const event of ['workspace.created', 'workspace.removed'] as const) {
       const heard = studio.events.on(event, () => changed())

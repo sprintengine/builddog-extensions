@@ -87,7 +87,7 @@ test('Sprint Engine is a surface door with a glyph on the rail and the sidebar, 
   assert.ok(Buffer.byteLength(svg) <= 32 * 1024)
 })
 
-test('the door opens in no workspace, on every project, with every project and each project in the sidebar', async () => {
+test('the door opens in no workspace, on every project, with every task and each project’s tasks in the sidebar', async () => {
   const { engine, owner, open, worker, late } = await board()
   await engine.add(ROOT, { title: 'App task' }, owner)
   await engine.add(SITE, { title: 'Site task' }, owner)
@@ -98,11 +98,11 @@ test('the door opens in no workspace, on every project, with every project and e
   )
   assert.equal(viewer.read('/view/filter'), '*')
   assert.deepEqual(
-    viewer.nav()?.items.map((item) => [item.id, item.label, item.detail]),
+    viewer.nav()?.items.map((item) => [item.id, item.section, item.label, item.detail, item.progress?.remaining]),
     [
-      ['*', 'All projects', '0 of 2 done'],
-      [projectFilter(ROOT), 'app', '0 of 1 done'],
-      [projectFilter(SITE), 'site', '0 of 1 done'],
+      ['*', undefined, 'All tasks', '0 of 2 done', 2],
+      [projectFilter(ROOT), 'app', 'No feature', '0 of 1 done', 1],
+      [projectFilter(SITE), 'site', 'No feature', '0 of 1 done', 1],
     ],
   )
   assert.equal(viewer.nav()?.selected, '*')
@@ -113,7 +113,7 @@ test('the door opens in no workspace, on every project, with every project and e
   assert.deepEqual(late, [])
 })
 
-test('a row of the sidebar filters that viewer’s board, a feature has no row, and the door opens on the last row', async () => {
+test('a row of the sidebar filters that viewer’s board, a feature has a row under its project, and the door opens on the last row', async () => {
   const { engine, owner, open, drawn } = await board()
   const feature = await engine.addFeature(ROOT, 'Search', '')
   await engine.add(ROOT, { title: 'App task' }, owner)
@@ -122,82 +122,116 @@ test('a row of the sidebar filters that viewer’s board, a feature has no row, 
   const one = await open()
   const two = await open()
   assert.deepEqual(rows(one), [
-    ['All projects', ''],
-    ['app', ''],
-    ['site', ''],
+    ['All tasks', ''],
+    ['Search', 'app'],
+    ['No feature', 'app'],
+    ['No feature', 'site'],
   ])
 
-  await one.selectNavRow(projectFilter(ROOT))
+  await one.selectNavRow(featureFilter(feature.id))
   await drawn(one, two)
-  assert.equal(one.nav()?.selected, projectFilter(ROOT))
-  assert.deepEqual(cardsIn(one, 'triage'), ['App task', 'Search task'])
-  assert.equal(one.read('/view/counts/triage'), 2)
-  // The other viewer chose nothing, so it still shows every project.
+  assert.equal(one.nav()?.selected, featureFilter(feature.id))
+  assert.deepEqual(cardsIn(one, 'triage'), ['Search task'])
+  assert.equal(one.read('/view/counts/triage'), 1)
+  // The other viewer chose nothing, so it still shows every task.
   assert.equal(two.nav()?.selected, '*')
   assert.deepEqual(cardsIn(two, 'triage'), ['App task', 'Search task', 'Site task'])
 
   // A new viewer opens on the row that was chosen last.
   const three = await open()
-  assert.equal(three.nav()?.selected, projectFilter(ROOT))
-  assert.deepEqual(cardsIn(three, 'triage'), ['App task', 'Search task'])
+  assert.equal(three.nav()?.selected, featureFilter(feature.id))
+  assert.deepEqual(cardsIn(three, 'triage'), ['Search task'])
   // And the other keeps what it shows.
   assert.deepEqual(cardsIn(two, 'triage'), ['App task', 'Search task', 'Site task'])
-  await assert.rejects(one.selectNavRow(featureFilter(feature.id)), /no row/)
+
+  // The project's last row holds only the tasks that have no feature.
+  await one.selectNavRow(projectFilter(ROOT))
+  await drawn(one)
+  assert.deepEqual(cardsIn(one, 'triage'), ['App task'])
   await assert.rejects(one.selectNavRow('p:nowhere'), /no row "p:nowhere"/)
   clean(one, two, three)
 })
 
-test('a feature’s row that an older board remembered opens the door on every project', async () => {
+test('a feature whose tasks are all done stands after the others, and its row says how far each is', async () => {
+  const { engine, owner, open } = await board()
+  const over = await engine.addFeature(ROOT, 'Finished', '')
+  await engine.addFeature(ROOT, 'Empty', '')
+  const under = await engine.addFeature(ROOT, 'Under way', '')
+  const finished = await engine.add(ROOT, { title: 'One', feature: over.id }, owner)
+  await engine.move(finished.id, 'done', undefined, owner)
+  await engine.add(ROOT, { title: 'Two', feature: under.id }, owner)
+  const viewer = await open()
+  assert.deepEqual(
+    viewer.nav()?.items.slice(1).map((item) => [item.label, item.progress?.done, item.progress?.remaining, item.detail]),
+    [
+      ['Empty', 0, 0, 'No tasks yet'],
+      ['Under way', 0, 1, '0 of 1 done'],
+      ['Finished', 1, 0, '1 of 1 done'],
+    ],
+  )
+  clean(viewer)
+})
+
+test('while a feature is shown, a new task goes in it', async () => {
+  const { engine, open, drawn } = await board()
+  const feature = await engine.addFeature(SITE, 'Checkout', '')
+  const viewer = await open()
+  await viewer.selectNavRow(featureFilter(feature.id))
+  await drawn(viewer)
+  await viewer.type({ label: 'Add a task' }, 'Pay by card', { submit: true })
+  await drawn(viewer)
+  const added = (await engine.list()).find((row) => row.title === 'Pay by card')
+  assert.deepEqual([added?.project, added?.featureId], [SITE, feature.id])
+  assert.deepEqual(cardsIn(viewer, 'triage'), ['Pay by card'])
+  clean(viewer)
+})
+
+test('a feature that the board remembered opens the door on it', async () => {
   const { engine, owner, open } = await board({ storage: { global: { [FILTER_KEY]: featureFilter('f1') } } })
   const feature = await engine.addFeature(ROOT, 'Search', '')
   assert.equal(feature.id, 'f1')
   await engine.add(ROOT, { title: 'Search task', feature: feature.id }, owner)
   await engine.add(SITE, { title: 'Site task' }, owner)
   const viewer = await open()
-  assert.equal(viewer.nav()?.selected, '*')
-  assert.deepEqual(cardsIn(viewer, 'triage'), ['Search task', 'Site task'])
+  assert.equal(viewer.nav()?.selected, featureFilter('f1'))
+  assert.deepEqual(cardsIn(viewer, 'triage'), ['Search task'])
   clean(viewer)
 })
 
-test('a project that leaves the sidebar sends its viewers to every project', async () => {
-  const { engine, owner, open, drawn, fake } = await board()
+test('a row that leaves the sidebar sends its viewers to every task', async () => {
+  const { engine, owner, open, drawn } = await board()
   await engine.add(ROOT, { title: 'App task' }, owner)
+  await engine.add(SITE, { title: 'Site task' }, owner)
   const viewer = await open()
-  // The site has nothing on the board, and is listed only while it is open.
   await viewer.selectNavRow(projectFilter(SITE))
   await drawn(viewer)
-  assert.deepEqual(cardsIn(viewer, 'triage'), [])
-  fake.services.workspaces.close('ws-site')
-  await engine.add(ROOT, { title: 'Another' }, owner)
+  await viewer.choose({ type: 'BoardCard', label: 'Site task' }, 'Archive')
   await drawn(viewer)
-  assert.ok(!rows(viewer).some(([label]) => label === 'site'))
+  assert.ok(!rows(viewer).some(([, section]) => section === 'site'))
   assert.equal(viewer.nav()?.selected, '*')
-  assert.deepEqual(cardsIn(viewer, 'triage'), ['App task', 'Another'])
+  assert.deepEqual(cardsIn(viewer, 'triage'), ['App task'])
   clean(viewer)
 })
 
-test('a project is listed while it has tasks or features, or while one of its workspaces is open', async () => {
-  const { engine, owner, open, drawn, fake } = await board()
+test('a project stands in the sidebar only while it has a task or a feature', async () => {
+  const { engine, owner, open, drawn } = await board()
   await engine.add(ROOT, { title: 'App card' }, owner)
   const viewer = await open()
-  const names = () => viewer.nav()?.items.map((item) => item.label)
-  // The site is open in BuildDog, so it is listed, though it has no task yet.
-  assert.deepEqual(names(), ['All projects', 'app', 'site'])
-  fake.services.workspaces.close('ws-site')
-  fake.services.workspaces.close('ws-app')
-  await engine.add(ROOT, { title: 'Another' }, owner)
-  await drawn(viewer)
-  assert.deepEqual(names(), ['All projects', 'app'])
-  // A feature keeps a project listed.
+  // The site is open in BuildDog, but it has nothing on the board. A task can still be added to it.
+  assert.deepEqual(rows(viewer), [
+    ['All tasks', ''],
+    ['No feature', 'app'],
+  ])
+  assert.deepEqual((viewer.read('/addTo') as Array<{ label: string }>).map((option) => option.label), ['Add to app', 'Add to site'])
   await engine.addFeature(SITE, 'Search', '')
   await engine.add(ROOT, { title: 'One more' }, owner)
   await drawn(viewer)
-  assert.deepEqual(names(), ['All projects', 'app', 'site'])
+  assert.deepEqual(rows(viewer).at(-1), ['Search', 'site'])
   clean(viewer)
 })
 
 test('while every project is shown, a task goes in the project whose button adds it; otherwise in the one shown', async () => {
-  const { engine, open, drawn } = await board()
+  const { engine, owner, open, drawn } = await board()
   const viewer = await open()
   const buttons = () => viewer.findAll({ type: 'Button' }).map((button) => button.text).filter((text) => text.startsWith('Add to'))
   // A button for each open project, drawn once the field holds words.
@@ -218,7 +252,9 @@ test('while every project is shown, a task goes in the project whose button adds
   assert.deepEqual(cardsIn(viewer, 'triage'), ['From every project'])
   assert.deepEqual(buttons(), [])
 
-  // While a project is shown, Enter adds the task to it, and no button is drawn.
+  // While a project's tasks are shown, Enter adds the task to it, and no button is drawn.
+  await engine.add(ROOT, { title: 'First' }, owner)
+  await drawn(viewer)
   await viewer.selectNavRow(projectFilter(ROOT))
   await drawn(viewer)
   await viewer.type({ label: 'Add a task' }, 'In the app')
@@ -227,7 +263,7 @@ test('while every project is shown, a task goes in the project whose button adds
   await drawn(viewer)
   const added = (await engine.list()).find((row) => row.title === 'In the app')
   assert.equal(added?.project, ROOT)
-  assert.deepEqual(cardsIn(viewer, 'triage'), ['In the app'])
+  assert.deepEqual(cardsIn(viewer, 'triage'), ['First', 'In the app'])
   clean(viewer)
 })
 
@@ -259,8 +295,9 @@ test('with no project open, a task cannot be added, and the door says why', asyn
   assert.match(viewer.refusals.at(-1)?.sentence ?? '', /Open a project in BuildDog first/)
 })
 
-test('the sidebar’s New feature asks for a name, adds it to the project shown or chosen, and shows that project', async () => {
-  const { engine, open, drawn } = await board()
+test('the sidebar’s New feature asks for a name, adds it to the project shown or chosen, and shows the feature', async () => {
+  const { engine, owner, open, drawn } = await board()
+  await engine.add(SITE, { title: 'Site task' }, owner)
   const viewer = await open()
   await viewer.selectNavRow(projectFilter(SITE))
   await drawn(viewer)
@@ -276,8 +313,8 @@ test('the sidebar’s New feature asks for a name, adds it to the project shown 
   const [feature] = await engine.features(SITE)
   assert.equal(feature?.name, 'Checkout')
   assert.equal(viewer.read('/view/featureDialog'), false)
-  assert.equal(viewer.nav()?.selected, projectFilter(SITE))
-  assert.ok(!rows(viewer).some(([label]) => label === 'Checkout'))
+  assert.equal(viewer.nav()?.selected, featureFilter(feature?.id ?? ''))
+  assert.ok(rows(viewer).some(([label, section]) => label === 'Checkout' && section === 'site'))
 
   // While every project is shown, the dialog asks for the project.
   await viewer.selectNavRow('*')
@@ -293,15 +330,15 @@ test('the sidebar’s New feature asks for a name, adds it to the project shown 
     (await engine.features(ROOT)).map((each) => each.name),
     ['Login'],
   )
-  assert.equal(viewer.nav()?.selected, projectFilter(ROOT))
+  assert.equal(viewer.nav()?.selected, featureFilter((await engine.features(ROOT))[0]?.id ?? ''))
   clean(viewer)
 })
 
-test('the sidebar’s list is one that the window takes, however many projects there are', () => {
-  const projects = Array.from({ length: 1_200 }, (_, at) => `/Users/dev/projects/p${at}`)
-  const nav = boardNav(filterRows({ rows: [], projects }))
+test('the sidebar’s list is one that the window takes, however many features there are', () => {
+  const features = Array.from({ length: 1_200 }, (_, at) => ({ id: `f${at}`, project: ROOT, name: `Feature ${at}`, archived: false }))
+  const nav = boardNav(filterRows({ rows: [], features, projects: [ROOT] }))
   assert.equal(doorNavProblem(nav), null)
-  assert.equal(nav.items[0]?.label, 'All projects')
+  assert.equal(nav.items[0]?.label, 'All tasks')
 })
 
 test('while every project is shown, a card names its project, and the drawer always does', async () => {
@@ -493,7 +530,7 @@ test('a task’s detail loads into the viewer’s own view, and stays out of the
   assert.equal(one.read('/view/note'), undefined)
 
   // Editing starts from the task's own text and saves what the person changed.
-  await one.press({ type: 'Button', text: 'Edit' })
+  await one.choose({ type: 'IconButton', label: 'More for this task' }, 'Edit')
   await drawn(one)
   assert.deepEqual(one.read('/view/edit'), { title: 'A', body: '# Plan\n\nDo it well.' })
   await one.type({ label: 'Title' }, 'A, renamed', { replace: true })
@@ -513,7 +550,7 @@ test('a task in review is answered from its drawer, and a task is deleted from i
   const viewer = await open()
   await viewer.press({ type: 'BoardCard', label: 'A' })
   await drawn(viewer)
-  await viewer.press({ type: 'Button', text: 'Done' })
+  await viewer.press({ type: 'Button', text: 'Approve' })
   await drawn(viewer)
   assert.equal((await engine.get('t1')).lane, 'done')
   assert.deepEqual(cardsIn(viewer, 'done'), ['A'])
@@ -662,13 +699,13 @@ test('the archive lists what a card archived, and a task is restored from it; a 
   await viewer.press({ type: 'Button', text: 'Restore' })
   await drawn(viewer)
   assert.deepEqual(cardsIn(viewer, 'triage'), ['A'])
-  // With nothing archived, the archive says so for every project, or for the project that the viewer shows.
+  // With nothing archived, the archive says so for every project, or for the row that the viewer shows.
   await viewer.press({ type: 'IconButton', label: 'Archived tasks' })
   await drawn(viewer)
   assert.equal(viewer.read('/view/archivedMore'), 'No task is archived.')
   await viewer.selectNavRow(projectFilter(ROOT))
   await drawn(viewer)
-  assert.equal(viewer.read('/view/archivedMore'), 'No task of this project is archived.')
+  assert.equal(viewer.read('/view/archivedMore'), 'No task without a feature is archived.')
 
   await viewer.press({ type: 'BoardCard', label: 'B' })
   await drawn(viewer)
@@ -705,8 +742,8 @@ test('a press that is sent twice is done once, and the second is refused with a 
   await viewer.type({ label: 'A note' }, 'Only once.')
   await viewer.press({ type: 'Button', text: 'Add the note' })
   await viewer.press({ type: 'Button', text: 'Add the note' })
-  await viewer.press({ type: 'Button', text: 'Done' })
-  await viewer.press({ type: 'Button', text: 'Done' })
+  await viewer.press({ type: 'Button', text: 'Approve' })
+  await viewer.press({ type: 'Button', text: 'Approve' })
   await viewer.release()
   await drawn(viewer)
   const task = await engine.get('t1')
@@ -765,6 +802,7 @@ test('a press whose operation throws can be pressed again, and a move checks aga
 test('a refused change of the board’s settings sets the switch and the picker back', async () => {
   const { engine, open, drawn } = await board()
   const viewer = await open()
+  await viewer.toggle({ type: 'Collapsible' })
   const picker = { type: 'AgentPicker', label: 'Agent for the board’s tasks' }
   assert.equal(viewer.find({ type: 'Switch' })?.props.checked, false)
   assert.equal(viewer.find(picker)?.props.cli, 'claude-code')
@@ -791,6 +829,7 @@ test('a refused change of the board’s settings sets the switch and the picker 
 test('choosing another CLI without a model clears the model of the old one', async () => {
   const { engine, open, drawn } = await board()
   const viewer = await open()
+  await viewer.toggle({ type: 'Collapsible' })
   const picker = { type: 'AgentPicker', label: 'Agent for the board’s tasks' }
   await engine.setSettings({ cli: 'claude-code', model: 'opus' })
   await viewer.pick(picker, { cli: 'codex' })
@@ -855,8 +894,13 @@ test('a viewer that may only look is shown no control that changes the board', a
   assert.equal(owning.read('/view/canOperate'), true)
   assert.equal(looking.find({ type: 'Input', label: 'Add a task' }), null)
   assert.ok(owning.find({ type: 'Input', label: 'Add a task' }))
+  // A search needs the shared model to take the cards that match.
+  assert.equal(looking.find({ type: 'Input', label: 'Search these tasks' }), null)
+  assert.ok(owning.find({ type: 'Input', label: 'Search these tasks' }))
   assert.equal(looking.find({ type: 'BoardCard', label: 'A' })?.props.draggable, false)
-  assert.equal(looking.find({ type: 'Switch' })?.props.disabled, true)
+  // Opening the settings changes only its own window, so it may; every control in them is disabled.
+  await looking.toggle({ type: 'Collapsible' })
+  for (const type of ['Switch', 'AgentPicker', 'Select']) assert.equal(looking.find({ type })?.props.disabled, true)
   assert.equal(looking.find({ type: 'IconButton', label: 'Archived tasks' }), null)
   assert.ok(owning.find({ type: 'IconButton', label: 'Archived tasks' }))
   await assert.rejects(looking.move({ type: 'BoardCard', label: 'A' }, { toLaneId: 'ready', index: 0 }))
@@ -885,7 +929,10 @@ test('a viewer without the rights to chats cannot start an agent, or stop or mes
   await drawn(tablet)
   assert.equal(tablet.read('/view/canOperate'), true)
   assert.equal(tablet.read('/view/canStart'), false)
+  await tablet.toggle({ type: 'Collapsible' })
   assert.equal(tablet.find({ type: 'Switch' })?.props.disabled, true)
+  // More places at once would start agents too.
+  assert.equal(tablet.find({ type: 'Select', label: 'How many agents work at once' })?.props.disabled, true)
 
   // A task moved into Ready would be started by the board.
   await tablet.move({ type: 'BoardCard', label: 'Waiting' }, { toLaneId: 'ready', index: 0 })
@@ -949,12 +996,12 @@ test('a viewer’s view stays within 32 KiB with every field at its longest', as
   assert.equal(viewer.read('/view/task/hasHiddenNotes'), true)
 
   // A body too long to edit is refused with a sentence; one that fits is edited, and the view still fits.
-  await viewer.press({ type: 'Button', text: 'Edit' })
+  await viewer.choose({ type: 'IconButton', label: 'More for this task' }, 'Edit')
   await drawn(viewer)
   assert.match(viewer.refusals.at(-1)?.sentence ?? '', /too long to edit on the board/)
   await engine.edit('t1', { body: long(7_000) }, owner)
   await drawn(viewer)
-  await viewer.press({ type: 'Button', text: 'Edit' })
+  await viewer.choose({ type: 'IconButton', label: 'More for this task' }, 'Edit')
   await drawn(viewer)
   assert.equal(viewer.read('/view/editing'), true)
   assert.ok(size() < 32 * 1024, `${size()} bytes while editing`)
@@ -1007,4 +1054,174 @@ test('a stored task or feature that names no project is left out, said once, and
   } finally {
     console.warn = warn
   }
+})
+
+test('the board opens as a list, and the layout that was chosen last is remembered', async () => {
+  const { engine, owner, open, drawn } = await board()
+  await engine.add(ROOT, { title: 'A' }, owner)
+  const one = await open()
+  const two = await open()
+  assert.equal(one.find({ type: 'Board' })?.props.layout, 'list')
+  await one.press({ type: 'Button', text: 'Board' })
+  await drawn(one, two)
+  assert.equal(one.find({ type: 'Board' })?.props.layout, 'lanes')
+  // Another window keeps its own, and a new one opens with the one that was chosen last.
+  assert.equal(two.find({ type: 'Board' })?.props.layout, 'list')
+  const three = await open()
+  assert.equal(three.find({ type: 'Board' })?.props.layout, 'lanes')
+  assert.deepEqual(cardsIn(three, 'triage'), ['A'])
+  clean(one, two, three)
+})
+
+test('a task is started from its row and from its pane, once', async () => {
+  const { engine, owner, open, drawn, settled } = await board()
+  await engine.add(ROOT, { title: 'From the row' }, owner)
+  await engine.add(ROOT, { title: 'From the pane' }, owner)
+  const viewer = await open()
+  await viewer.choose({ type: 'BoardCard', label: 'From the row' }, 'Start')
+  await settled()
+  await drawn(viewer)
+  assert.equal((await engine.get('t1')).holder?.ownChat, true)
+  // An agent works on it now, so its menu no longer offers to start one.
+  await assert.rejects(viewer.choose({ type: 'BoardCard', label: 'From the row' }, 'Start'))
+
+  await viewer.press({ type: 'BoardCard', label: 'From the pane' })
+  await drawn(viewer)
+  await viewer.press({ type: 'Button', text: 'Start' })
+  await settled()
+  await drawn(viewer)
+  assert.equal((await engine.get('t2')).holder?.ownChat, true)
+  assert.equal(viewer.find({ type: 'Button', text: 'Start' }), null)
+  clean(viewer)
+})
+
+test('the settings for agents are in the page before their group is opened, so that every joined machine holds them', async () => {
+  const { open } = await board()
+  const viewer = await open()
+  // What the group holds is not drawn yet, but the page that every machine sends has it.
+  assert.equal(viewer.find({ type: 'Switch' }), null)
+  const page = JSON.stringify(viewer.tree())
+  for (const label of ['Agent for the board’s tasks', 'Agents pick up ready tasks', 'How many agents work at once']) assert.ok(page.includes(label), label)
+  clean(viewer)
+})
+
+test('how many agents work at once is chosen on the board', async () => {
+  const { engine, open, drawn } = await board()
+  const viewer = await open()
+  await viewer.toggle({ type: 'Collapsible' })
+  const most = { type: 'Select', label: 'How many agents work at once' }
+  assert.equal(viewer.find(most)?.props.value, '3')
+  await viewer.select(most, '5')
+  await drawn(viewer)
+  assert.equal((await engine.settings()).maxAgents, 5)
+  assert.match(String(viewer.read('/view/agentWords')), /5 at a time$/)
+  assert.equal(viewer.find(most)?.props.value, '5')
+  clean(viewer)
+})
+
+test('Start tries again on a task whose last start failed', async () => {
+  const { engine, owner, fake, open, drawn, settled, advance } = await board()
+  await engine.add(ROOT, { title: 'Try me' }, owner)
+  const viewer = await open()
+  fake.services.conversations.failNextCreate('conversation_start_failed', 'Could not start the agent')
+  await viewer.choose({ type: 'BoardCard', label: 'Try me' }, 'Start')
+  await settled()
+  await drawn(viewer)
+  assert.ok((await engine.get('t1')).launch?.failed)
+  await viewer.press({ type: 'BoardCard', label: 'Try me' })
+  await drawn(viewer)
+  advance(1_000)
+  await viewer.press({ type: 'Button', text: 'Start' })
+  await settled()
+  await drawn(viewer)
+  assert.equal((await engine.get('t1')).lane, 'in_progress')
+  assert.equal((await engine.get('t1')).holder?.ownChat, true)
+  clean(viewer)
+})
+
+test('a search narrows the row that is chosen, for its viewer alone, until another row is chosen', async () => {
+  const { engine, owner, open, drawn } = await board()
+  const feature = await engine.addFeature(ROOT, 'Sign in', '')
+  await engine.add(ROOT, { title: 'Fix the Login page', feature: feature.id }, owner)
+  await engine.add(ROOT, { title: 'Send an email', feature: feature.id }, owner)
+  await engine.add(SITE, { title: 'Login on the site' }, owner)
+  const one = await open()
+  const two = await open()
+  assert.ok(one.find({ type: 'Text', text: 'Sign in' }), 'a Triage card names its feature among every task')
+  const field = { type: 'Input', label: 'Search these tasks' }
+
+  await one.type(field, 'login')
+  await drawn(one, two)
+  assert.deepEqual(cardsIn(one, 'triage'), ['Fix the Login page', 'Login on the site'])
+  assert.equal(one.read('/view/counts/triage'), 2)
+  assert.deepEqual(cardsIn(two, 'triage'), ['Fix the Login page', 'Send an email', 'Login on the site'])
+  // The row stays chosen, which keeps the machines of a joined board on it, and a card still names its project.
+  assert.equal(one.nav()?.selected, '*')
+  assert.ok(one.find({ type: 'Text', text: 'site' }))
+
+  // A task that is renamed leaves the search.
+  await engine.edit('t3', { title: 'Something else' }, owner)
+  await drawn(one)
+  assert.deepEqual(cardsIn(one, 'triage'), ['Fix the Login page'])
+
+  await one.selectNavRow(featureFilter(feature.id))
+  await drawn(one)
+  assert.equal(one.valueOf(field), '')
+  // The other window still shows every task, and this one does not repeat the name of the feature that it shows.
+  assert.equal(one.find({ type: 'Text', text: 'Sign in' }), null)
+  assert.ok(two.find({ type: 'Text', text: 'Sign in' }))
+  assert.deepEqual(cardsIn(one, 'triage'), ['Fix the Login page', 'Send an email'])
+  await one.type(field, 'email')
+  await drawn(one)
+  assert.deepEqual(cardsIn(one, 'triage'), ['Send an email'])
+  await one.type(field, '', { replace: true })
+  await drawn(one)
+  assert.deepEqual(cardsIn(one, 'triage'), ['Fix the Login page', 'Send an email'])
+  clean(one, two)
+})
+
+test('the waiting tasks of a feature start with one press, and a search says which of them', async () => {
+  const { engine, owner, open, drawn, settled } = await board()
+  const feature = await engine.addFeature(ROOT, 'Sign in', '')
+  for (const title of ['Login page', 'Login email', 'Logout']) await engine.add(ROOT, { title, feature: feature.id }, owner)
+  await engine.add(ROOT, { title: 'Elsewhere' }, owner)
+  await engine.setSettings({ maxAgents: 1 })
+  const viewer = await open()
+  // Every project's tasks are never started together.
+  assert.equal(viewer.find({ type: 'Button', text: 'Start 4 tasks' }), null)
+  await viewer.selectNavRow(featureFilter(feature.id))
+  await drawn(viewer)
+  assert.ok(viewer.find({ type: 'Button', text: 'Start 3 tasks' }))
+  await viewer.type({ type: 'Input', label: 'Search these tasks' }, 'login')
+  await drawn(viewer)
+  await viewer.press({ type: 'Button', text: 'Start 2 tasks' })
+  await settled()
+  await drawn(viewer)
+  // One agent works at a time, so the second task waits in Ready for its place.
+  assert.equal((await engine.get('t1')).lane, 'in_progress')
+  assert.equal((await engine.get('t2')).lane, 'ready')
+  assert.ok((await engine.get('t2')).start)
+  assert.equal((await engine.get('t3')).lane, 'triage')
+  assert.equal((await engine.get('t4')).lane, 'triage')
+  assert.equal(viewer.read('/view/startAll'), '')
+  clean(viewer)
+})
+
+test('a window without the right to create chats cannot start a feature’s tasks', async () => {
+  const { engine, owner, fake, drawn, worker } = await board()
+  const feature = await engine.addFeature(ROOT, 'Sign in', '')
+  for (const title of ['One', 'Two']) await engine.add(ROOT, { title, feature: feature.id }, owner)
+  const tablet = await openSurface(fake, {
+    panelId: 'board',
+    invoker: { clientId: 'tablet', deviceName: 'Tablet', grants: ['extension:read', 'extension:operate'] },
+  })
+  await tablet.selectNavRow(featureFilter(feature.id))
+  await drawn(tablet)
+  assert.equal(tablet.find({ type: 'Button', text: 'Start 2 tasks' })?.props.disabled, true)
+  worker.door?.door.view(tablet.viewerId).write('/view/canStart', true)
+  await tablet.settled()
+  await tablet.press({ type: 'Button', text: 'Start 2 tasks' })
+  await drawn(tablet)
+  assert.match(tablet.refusals.at(-1)?.sentence ?? '', /needs the right to create chats/)
+  assert.equal((await engine.get('t1')).lane, 'triage')
 })

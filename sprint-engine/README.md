@@ -2,10 +2,10 @@
 
 Sprint Engine is a task board for BuildDog that agents keep up to date
 themselves. It opens from its glyph on the app rail and fills the window, as
-Settings does, and while it is open BuildDog's sidebar lists every project
-with how far along each one is. There is one board for the machine, and each
-task belongs to a project. You see the work of every project together, or
-choose one project. Agents record their own work on it
+Settings does, and while it is open BuildDog's sidebar lists the features of
+every project with how far along each one is. There is one board for the
+machine, and each task belongs to a project. You see every task together, or
+choose one feature. Agents record their own work on it
 through tools that the extension gives them, and the board can start an agent
 on every task you mark Ready, in whichever project it belongs to.
 
@@ -38,6 +38,12 @@ The five lanes mean this:
 A feature is a named group of tasks within one project. Two projects may each
 have a feature of the same name. The board counts each project's and each
 feature's tasks in every lane, and draws their progress.
+
+Press a feature in the sidebar to see its tasks. **Search** narrows the tasks of
+the row that you chose to those whose titles hold what you type. When two or
+more of the tasks that a feature shows have not started, a button starts them
+all, such as "Start 4 tasks". It starts only what the search shows, and no more
+of them work at once than the board allows. The rest wait in Ready.
 
 ## How agents record their work
 
@@ -301,7 +307,7 @@ if some work outlives its call.
 | --- | --- |
 | `tools:contribute` | To give agents the seven `sprint_*` tools. |
 | `storage:own` | To keep the board in the extension's own storage. |
-| `workspace:read` | To find the project of the workspace that a call comes from, to list the open projects in the sidebar and hear one open or close, and to find a workspace to start chats in. |
+| `workspace:read` | To find the project of the workspace that a call comes from, to offer the open projects when you add a task or a feature and hear one open or close, and to find a workspace to start chats in. |
 | `workspace:operate` | To open a workspace for a project that has none open, so that its Ready tasks start too. |
 | `conversation:own` | To start chats for Ready tasks, send them your notes, see whether they are still working, and tell them to carry on after a plan limit resets. |
 | `pull-requests:read` | To have BuildDog watch the pull requests that tasks link, so that a task moves to Done when its pull request merges. |
@@ -330,33 +336,41 @@ out in `extension/src/board.ts`, `extension/src/cards.ts` and
 `extension/src/owner.ts`, which check what a client sent and refuse with a
 sentence.
 
-- While the door is open, BuildDog's sidebar lists "All projects" first, then
-  each project by its folder's name, each with how many of its tasks are
-  done. A feature has no row of its own, and a Triage card names its feature.
-  A project is listed while it has tasks or features, or while one of its
-  workspaces is open. Pressing a row shows only its tasks. On the phone the
+- While the door is open, BuildDog's sidebar lists "All tasks" first, then
+  each project's features under the project's name. Each row has a bar and a
+  count that show how many of its tasks are done. A feature whose tasks are
+  all done stands after the project's other features. A "No feature" row ends
+  the project when it has tasks that belong to none. A project that has
+  neither a task nor a feature has no row, and a task can still be added to
+  it. Pressing a row shows only its tasks. On the phone the
   list comes first, and pressing a row opens the board on it.
 - What a window shows is its own, so pressing a row in one window changes no
   other window. The door opens on the row that was pressed last, unless that
-  row is gone. A window that shows a project that leaves the list shows every
-  project instead.
+  row is gone. A window that shows a row that leaves the list shows every
+  task instead.
 - When Sprint Engine is installed on several of the person's machines, such
   as a desktop and its WSL distribution, each BuildDog client shows one board
   for all of them. Its lanes hold the tasks of every machine, and its counts
   add them up. A task that is moved, opened or changed stays on its own
   machine, and a project's button adds the task on the machine that has that
-  project. Pressing a project's row shows that machine's board alone. The
-  door declares this with `merge` in extension.json, which a client reads
-  from BuildDog 0.14.0.
+  project. Pressing a feature's row shows that machine's board alone. The
+  door declares this with `merge` in extension.json. The board needs
+  BuildDog 0.15.0, which draws a board as a list.
 - The row at the top of the list makes a new feature. It asks for the
-  feature's name, and while every project is shown, for its project too.
-  The window then shows the new feature's project.
-- "All projects" shows the tasks of every project together, and each card
+  feature's name, and while every task is shown, for its project too.
+  The window then shows the new feature.
+- "All tasks" shows the tasks of every project together, and each card
   ends with its project's name.
-- The bar along the top has a field that adds a task to Triage, the board's
-  agent, the switch that lets agents pick up Ready tasks, with how many may
-  work at once, and a button that lists the archived tasks. A task added
-  while a project is shown goes in it. While every project is shown, a
+- The tasks are drawn as a list, with a group for each lane that folds, and
+  Done starts folded. "Board" draws the same tasks as lanes side by side, and
+  "List" goes back. Each window has its own choice, and the door opens with
+  the one that was made last.
+- The bar along the top has a field that adds a task to Triage, a search,
+  and a button that lists the archived tasks. "Agents", under it, opens to show
+  the board's agent,
+  the switch that lets agents pick up Ready tasks, and how many may work at
+  once. A task added
+  while a feature is shown goes in that feature. While every task is shown, a
   button for each project appears beside the field once it holds words, and
   the button that is pressed says which project the task goes in. The board's
   agent is the CLI and model that a task without its own runs on, chosen with
@@ -367,14 +381,15 @@ sentence.
   say what an empty lane means. A card moves by drag, or by Option and an
   arrow key (Alt off macOS), to any lane, Done included, because the owner may
   move a task anywhere. Where a card cannot be dragged, the lane list in the
-  task's drawer moves it. Its menu archives it, or deletes it after asking.
+  task's own view moves it. Its menu starts an agent on it, archives it, or
+  deletes it after asking.
 - A card shows the title and one supporting line: the question for you in
   review, why the board could not start a chat for it, or else its latest
   note. Its footer shows the agent's CLI as its mark with the model in the
   tooltip, a working mark while one of the board's chats works on it, the
   pull request's mark and number, a mark when it links a mock-up, when it
   starts or until when it waits for a plan limit, the project's name while
-  every project is shown, and how long it has been in its lane.
+  every task is shown, and how long it has been in its lane.
 
 Whatever the door does to a task, it does in that task's own project, because
 each task names its project itself. That holds for a move, a note, a start,
@@ -393,7 +408,7 @@ done once. A second add or note of the same text that a window sends before
 it has drawn the first one is refused. The worker tells it by the revision of
 the board that the window had drawn, and by the length of the log that it
 showed, so the same words added again on purpose go in, however soon. A
-second Done, move or delete finds the task already changed and is refused
+second Approve, move or delete finds the task already changed and is refused
 with a sentence that says where it is now. Starting an agent never makes a
 press wait: the press records when the task starts, and the worker's own
 queue starts the chat.
@@ -403,7 +418,7 @@ own work, so BuildDog does not check that work against the viewer who pressed.
 The board checks it instead. A press that would start an agent, such as a
 start, turning pick-up on, or a move into Ready while the board picks tasks
 up, needs the right to create chats. A press that would stop or message a
-chat that the board started, such as Send back, an archive or a move back to
+chat that the board started, such as Ask for changes, an archive or a move back to
 Triage, needs the right to operate chats. Your own windows hold both. A paired
 device without them is refused with a sentence, and its start controls are
 disabled. The check reads the task under the board's lock, at the moment of
@@ -434,19 +449,22 @@ more, each lane draws fewer cards, down to one.
 
 ### The task's drawer
 
-Pressing a card opens BuildDog's drawer over the board, titled with the
-task's title. The task's full detail is read when the drawer opens, and goes
+Pressing a task opens it beside the list, titled with the task's title, and the
+list stays in use. In a window too narrow for both, and on the phone, it opens
+over the board. The task's full detail is read when the drawer opens, and goes
 into that window's own data, never into what every window shares. Inside, in
 this order and with no labels:
 
-- the name of the task's project;
+- the name of the task's project, with Start for a task that waits, and a menu
+  that edits, archives or deletes it. Start takes the task to Ready and starts
+  an agent as soon as one is free;
 - the agent's one-line question, and your answer, while the task is In
-  review: Done moves it to Done, and Send back saves your note in its log and
+  review: Approve moves it to Done, and Ask for changes saves your note in its log and
   moves it back. The worker wakes the chat that holds it when the board
   started that chat, and the drawer says when the note could not reach a
   chat;
 - the body, as rendered Markdown;
-- Edit and Archive, or Restore and Delete for an archived task. A delete asks
+- Restore and Delete, for an archived task. A delete asks
   first, because it cannot be undone. Edit changes the title and the body in
   place, and a field that someone else changed meanwhile is not overwritten;
 - the task's lane, which moves it;
