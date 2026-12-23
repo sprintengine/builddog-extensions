@@ -56,9 +56,11 @@ npm run pack         # the folder to publish
   use the whole panel.
 - A snapshot from `followSteps` replaces everything that is held, earlier
   pages too.
-- The Timeline scrolls to an item when `selected` changes. The panel selects
-  the newest item just after the first draw, to open at the end. It leaves the
-  selection when the detail closes, because clearing it scrolls to the start.
+- The Timeline has `follow`, so it opens at its newest item and stays there.
+  Only the item that is open in the detail is selected.
+- `view` says which chat the panel was opened beside, and `leave` says when a
+  viewer goes. A chat is followed for a few seconds after the last viewer went,
+  which outlasts a connection that drops.
 - `itemActions` in `layout.ts` is the one place for the buttons that act on
   the open item. It is empty until the SDK has the calls that they need.
 

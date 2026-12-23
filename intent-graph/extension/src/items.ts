@@ -221,23 +221,3 @@ export function timelineItems(
 
   return placed.sort((a, b) => a.at - b.at || a.turn - b.turn || a.rank - b.rank).map(({ item }) => item)
 }
-
-/**
- * The key of the item that a timeline draws last, which is not always the last
- * item: a list keeps a branch's items together under its header.
- */
-export function lastDrawn(items: readonly TimelineItem[]): string | null {
-  const known = new Set(items.filter((item) => item.kind === 'branch').map((item) => item.key))
-  const children = new Map<string | null, TimelineItem>()
-  for (const item of items)
-    children.set(item.branch !== undefined && item.branch !== item.key && known.has(item.branch) ? item.branch : null, item)
-  let last = children.get(null)
-  const seen = new Set<string>()
-  while (last && !seen.has(last.key)) {
-    seen.add(last.key)
-    const inside: TimelineItem | undefined = last.kind === 'branch' ? children.get(last.key) : undefined
-    if (!inside) break
-    last = inside
-  }
-  return last?.key ?? null
-}

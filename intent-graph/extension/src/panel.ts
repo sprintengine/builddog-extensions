@@ -22,7 +22,7 @@ import type {
 import { definePanel, type JsonObject, type SurfacePanel, type SurfaceViewWriter, type TimelineItem } from '@builddog/extension-sdk/surfaces'
 
 import { type Detail, detailOf, ioRoom, NO_DETAIL, NOTHING_OPEN, noted, type OpenCall, openCall } from './detail'
-import { lastDrawn, refOf, timelineItems } from './items'
+import { refOf, timelineItems } from './items'
 import { layout } from './layout'
 import { type ChatLog, createLog } from './log'
 import { cut } from './text'
@@ -77,8 +77,6 @@ const EMPTY: GraphModel = {
 
 type Viewer = {
   chat: string | null
-  /** Whether the viewer was taken to the newest item of the chat that it shows. */
-  atEnd: boolean
   item: string | null
   open: boolean
   call: string | null
@@ -110,7 +108,8 @@ type Room = {
   problem: string
   viewers: Map<string, Viewer>
   follows: Map<string, Follow>
-  emptySince: number | null
+  /** Runs while nobody looks. */
+  lingering: ReturnType<typeof setTimeout> | null
   drawing: ReturnType<typeof setTimeout> | null
 }
 
@@ -120,13 +119,9 @@ export type GraphOptions = {
   generation: ModuleTextGenerationService | null
   shortTitles: () => boolean
   log?: (message: string) => void
-  /** How often the panel looks for viewers that came or went (ms). */
-  sweepMs?: number
   /** How long a chat is still followed once nobody looks, which outlasts a dropped connection (ms). */
   lingerMs?: number
   drawMs?: number
-  /** How long after a timeline is drawn the viewer is taken to its end (ms). */
-  revealMs?: number
   gatherMs?: number
   itemsRoom?: number
 }
@@ -144,26 +139,19 @@ export type GraphPanel = {
 const nothingShown: Shown = { items: [], part: NEWEST, before: 0, after: 0 }
 
 export function createGraphPanel(options: GraphOptions): GraphPanel {
-  const { activity, sweepMs = 2_000, lingerMs = 10_000, drawMs = 80, revealMs = 200, itemsRoom = ITEMS_ROOM } = options
+  const { activity, lingerMs = 10_000, drawMs = 80, itemsRoom = ITEMS_ROOM } = options
   const say = options.log ?? ((message: string) => console.warn(message))
   const ownWork = new AsyncResource('intent-graph')
   const own = <T>(work: () => T): T => ownWork.runInAsyncScope(work)
   const rooms = new Map<string, Room>()
-  let sweeping: ReturnType<typeof setInterval> | null = null
 
   // --- Who looks at what ----------------------------------------------------
 
   function roomFor(workspaceId: string): Room {
     const known = rooms.get(workspaceId)
     if (known) return known
-    const room: Room = { workspaceId, chats: null, problem: '', viewers: new Map(), follows: new Map(), emptySince: null, drawing: null }
+    const room: Room = { workspaceId, chats: null, problem: '', viewers: new Map(), follows: new Map(), lingering: null, drawing: null }
     rooms.set(workspaceId, room)
-    if (!sweeping) {
-      sweeping = setInterval(() => {
-        for (const each of [...rooms.values()]) sweep(each)
-      }, sweepMs)
-      sweeping.unref?.()
-    }
     void listChats(room)
     return room
   }
@@ -176,26 +164,29 @@ export function createGraphPanel(options: GraphOptions): GraphPanel {
       room.chats = [...listed.chats].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_CHATS)
       room.problem = ''
     } else room.problem = 'The chats of this workspace could not be read.'
-    sweep(room)
+    match(room)
     draw(room)
   }
 
-  /** Match what is followed to who looks: BuildDog does not say when a viewer leaves. */
-  function sweep(room: Room): void {
-    const present = new Set(panel.viewers(room.workspaceId).map((viewer) => viewer.id))
+  /** Match what is followed to who looks, after somebody came, went or chose another chat. */
+  function match(room: Room): void {
+    const present = new Map(panel.viewers(room.workspaceId).map((viewer) => [viewer.id, viewer.agentId]))
     for (const id of room.viewers.keys()) if (!present.has(id)) room.viewers.delete(id)
-    for (const id of present) viewerOf(room, id)
+    for (const id of present.keys()) viewerOf(room, id)
     const chats = room.chats
     if (chats)
       for (const [id, viewer] of room.viewers)
-        if (viewer.chat === null || !chats.some((chat) => chat.agentId === viewer.chat)) show(room, id, viewer, chats[0]?.agentId ?? null)
+        if (viewer.chat === null || !chats.some((chat) => chat.agentId === viewer.chat)) {
+          const beside = chats.find((chat) => chat.agentId === present.get(id))
+          show(id, viewer, (beside ?? chats[0])?.agentId ?? null)
+        }
 
     if (present.size === 0) {
-      room.emptySince ??= Date.now()
-      if (Date.now() - room.emptySince >= lingerMs) leave(room)
+      room.lingering ??= setTimeout(() => letGo(room), lingerMs)
       return
     }
-    room.emptySince = null
+    if (room.lingering) clearTimeout(room.lingering)
+    room.lingering = null
     const wanted = new Set([...room.viewers.values()].flatMap((viewer) => (viewer.chat === null ? [] : [viewer.chat])))
     for (const [id, follow] of room.follows)
       if (!wanted.has(id)) {
@@ -209,7 +200,7 @@ export function createGraphPanel(options: GraphOptions): GraphPanel {
   function viewerOf(room: Room, id: string): Viewer {
     let viewer = room.viewers.get(id)
     if (!viewer) {
-      viewer = { chat: null, atEnd: false, item: null, open: false, call: null, io: NOTHING_OPEN, sent: '' }
+      viewer = { chat: null, item: null, open: false, call: null, io: NOTHING_OPEN, sent: '' }
       room.viewers.set(id, viewer)
     }
     return viewer
@@ -220,30 +211,26 @@ export function createGraphPanel(options: GraphOptions): GraphPanel {
     try {
       write(panel.view(id))
     } catch {
-      // The next sweep lets it go.
+      // `leave` lets it go.
     }
   }
 
-  function show(room: Room, id: string, viewer: Viewer, chat: string | null): void {
+  function show(id: string, viewer: Viewer, chat: string | null): void {
     if (viewer.chat === chat) return
-    Object.assign(viewer, { chat, atEnd: false, item: null, open: false, call: null, io: NOTHING_OPEN, sent: '' })
+    Object.assign(viewer, { chat, item: null, open: false, call: null, io: NOTHING_OPEN, sent: '' })
     toView(id, (view) => {
       view.write('/view/open', false)
       view.write('/view/item', '')
       view.write('/view/chat', chat ?? '')
     })
-    // The chat may be drawn already for somebody else, and then nothing else would take this viewer to its end.
-    draw(room)
   }
 
-  function leave(room: Room): void {
+  function letGo(room: Room): void {
     for (const follow of room.follows.values()) end(follow)
     if (room.drawing) clearTimeout(room.drawing)
+    if (room.lingering) clearTimeout(room.lingering)
     rooms.delete(room.workspaceId)
     panel.forget(room.workspaceId)
-    if (rooms.size > 0 || !sweeping) return
-    clearInterval(sweeping)
-    sweeping = null
   }
 
   // --- Following a chat -----------------------------------------------------
@@ -357,10 +344,7 @@ export function createGraphPanel(options: GraphOptions): GraphPanel {
         }
         return
       }
-      for (const [id, viewer] of room.viewers) {
-        drawDetail(room, id, viewer)
-        reveal(room, id, viewer)
-      }
+      for (const [id, viewer] of room.viewers) drawDetail(room, id, viewer)
     }, wait)
   }
 
@@ -420,21 +404,6 @@ export function createGraphPanel(options: GraphOptions): GraphPanel {
     toView(id, (view) => view.write('/view/detail', detail))
   }
 
-  /**
-   * A timeline opens at its start, and what the agent does now is at its end.
-   * It brings an item into view when the selection moves after it was drawn, so
-   * the newest item is selected a moment later.
-   */
-  function reveal(room: Room, id: string, viewer: Viewer): void {
-    const follow = viewer.chat === null ? undefined : room.follows.get(viewer.chat)
-    if (!follow || viewer.atEnd || follow.shown.items.length === 0) return
-    viewer.atEnd = true
-    setTimeout(() => {
-      const last = lastDrawn(follow.shown.items)
-      if (viewer.item === null && viewer.chat === follow.ref.agentId && last) toView(id, (view) => view.write('/view/item', last))
-    }, revealMs)
-  }
-
   // --- What a viewer does ---------------------------------------------------
 
   type Press = { context: Readonly<Record<string, unknown>>; workspaceId: string | null; viewer: { id: string } }
@@ -457,8 +426,12 @@ export function createGraphPanel(options: GraphOptions): GraphPanel {
       if (invoker.clientId !== 'owner' && !invoker.grants.includes('conversation:read'))
         throw new Error(`${invoker.deviceName ?? 'This device'} may not read the chats on this machine.`)
       // The viewer counts as one as soon as this has answered.
-      if (activity && workspaceId !== null) own(() => setTimeout(() => sweep(roomFor(workspaceId)), 0))
-      return { chat: '', item: '', open: false, detail: NO_DETAIL }
+      if (activity && workspaceId !== null) own(() => setTimeout(() => match(roomFor(workspaceId)), 0))
+      return { workspace: workspaceId ?? '', chat: '', item: '', open: false, detail: NO_DETAIL }
+    },
+    leave({ workspaceId }) {
+      const room = workspaceId === null ? undefined : rooms.get(workspaceId)
+      if (room) own(() => match(room))
     },
     // None of these changes what an agent did, so a viewer that may only look can do them all.
     viewActions: {
@@ -466,8 +439,8 @@ export function createGraphPanel(options: GraphOptions): GraphPanel {
         const at = pressed(event)
         const chat = event.context.$event
         if (!at?.room.chats?.some((each) => each.agentId === chat)) return event.edit.refuse('That chat is no longer here.')
-        own(() => show(at.room, event.viewer.id, at.state, chat as string))
-        own(() => setTimeout(() => sweep(at.room), 0))
+        own(() => show(event.viewer.id, at.state, chat as string))
+        own(() => setTimeout(() => match(at.room), 0))
       },
       'chat.retry': (event) => {
         const at = pressed(event)
@@ -488,8 +461,6 @@ export function createGraphPanel(options: GraphOptions): GraphPanel {
         const at = pressed(event)
         if (!at?.follow) return
         at.follow.part = NEWEST
-        Object.assign(at.state, { atEnd: false, item: null })
-        event.view.write('/view/item', '')
         own(() => draw(at.room))
       },
       'item.open': (event) => {
@@ -504,7 +475,8 @@ export function createGraphPanel(options: GraphOptions): GraphPanel {
       },
       'item.close': (event) => {
         const at = pressed(event)
-        if (at) Object.assign(at.state, { open: false, call: null, io: NOTHING_OPEN })
+        if (at) Object.assign(at.state, { item: null, open: false, call: null, io: NOTHING_OPEN })
+        event.view.write('/view/item', '')
         event.view.write('/view/open', false)
       },
       'call.open': async (event) => {
@@ -555,7 +527,7 @@ export function createGraphPanel(options: GraphOptions): GraphPanel {
       })
     },
     close() {
-      for (const room of [...rooms.values()]) leave(room)
+      for (const room of [...rooms.values()]) letGo(room)
     },
     followed: () => [...rooms.values()].flatMap((room) => [...room.follows.keys()]),
   }

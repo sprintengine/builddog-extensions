@@ -11,7 +11,7 @@ import { getActivityService, getModuleStorage, getTextGenerationService, type Ma
 
 import { createGraphPanel, type GraphOptions, type GraphPanel } from './panel'
 
-export type WorkerOptions = Pick<GraphOptions, 'sweepMs' | 'lingerMs' | 'drawMs' | 'revealMs' | 'gatherMs' | 'itemsRoom' | 'log'>
+export type WorkerOptions = Pick<GraphOptions, 'lingerMs' | 'drawMs' | 'gatherMs' | 'itemsRoom' | 'log'>
 
 export function createWorker(studio: MainHost, options: WorkerOptions = {}): GraphPanel | null {
   // A BuildDog that cannot serve a surface throws when one is registered, so the worker asks first.

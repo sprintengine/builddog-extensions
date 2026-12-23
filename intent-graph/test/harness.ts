@@ -90,7 +90,7 @@ export async function setup({ chat = {}, worker, ...host }: SetupOptions = {}) {
     activity.addChat({ ...REF, title: 'Drafts vanish', updatedAt: at(100) })
     activity.setSteps(REF, chat)
   }
-  const graph = createWorker(fake.host, { sweepMs: 20, lingerMs: 60, drawMs: 5, revealMs: 30, gatherMs: 20, log: () => {}, ...worker })
+  const graph = createWorker(fake.host, { lingerMs: 60, drawMs: 5, gatherMs: 20, log: () => {}, ...worker })
   const open = async (more: Partial<Parameters<typeof openSurface>[1]> = {}) => {
     const view = await openSurface(fake, { panelId: PANEL_ID, ...more })
     return Object.assign(view, {
@@ -102,7 +102,7 @@ export async function setup({ chat = {}, worker, ...host }: SetupOptions = {}) {
   /** Opens the panel and waits for its timeline. */
   const drawn = async (more: Partial<Parameters<typeof openSurface>[1]> = {}) => {
     const view = await open(more)
-    await until(() => view.shown()?.drawn && view.read('/view/item'), 'the timeline')
+    await until(() => view.shown()?.drawn, 'the timeline')
     return view
   }
   return { fake, activity, graph, open, drawn, close: () => graph?.close() }

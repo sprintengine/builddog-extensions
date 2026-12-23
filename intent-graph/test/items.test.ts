@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { iconOf, lastDrawn, timelineItems } from '../extension/src/items'
+import { iconOf, timelineItems } from '../extension/src/items'
 import { createLog } from '../extension/src/log'
 import { cut, plain } from '../extension/src/text'
 import { at, call, items, lane, message, step, turn } from './harness'
@@ -109,13 +109,6 @@ test('sub-agents are branches, and one inside another is a branch of it', () => 
   assert.deepEqual([byKey.get('l:L2')?.title, byKey.get('l:L2')?.state, byKey.get('l:L2')?.description], ['Explore', 'failed', 'It ran out of time.'])
   assert.equal(byKey.get('s:c')?.branch, 'l:L2')
   assert.ok(drawn.every((item) => item.state !== 'abandoned'))
-})
-
-test('the last item that is drawn is the last of the branch that ends the list', () => {
-  const branch = { kind: 'branch' as const, title: 'b' }
-  assert.equal(lastDrawn([{ key: 'a', title: 'a' }, { key: 'b', ...branch }, { key: 'c', title: 'c', branch: 'b' }]), 'c')
-  assert.equal(lastDrawn([{ key: 'b', ...branch }, { key: 'a', title: 'a' }, { key: 'c', title: 'c', branch: 'b' }]), 'a')
-  assert.equal(lastDrawn([]), null)
 })
 
 test('a sub-agent from an earlier page is whole once that page is held', () => {

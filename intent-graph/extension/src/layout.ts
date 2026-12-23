@@ -59,6 +59,7 @@ const chat = Stack({
       label: 'What the agent did',
       items: bind('items'),
       selected: bind('/view/item'),
+      follow: true,
       visible: bind('drawn'),
       onSelect: action('item.open', { context: { chat: bind('id') } }),
     }),

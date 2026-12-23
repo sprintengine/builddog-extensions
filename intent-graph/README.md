@@ -30,7 +30,8 @@ message, a reply or a sub-agent to read its full text. Text that is too long
 for the panel is cut, and the panel says so.
 
 When a workspace has several chats, a list at the top chooses one. It starts
-with the chat that was active most recently.
+with the chat that you opened the panel beside. When BuildDog cannot tell which
+one that is, it starts with the chat that was active most recently.
 
 ## Short titles
 

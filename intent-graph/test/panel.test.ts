@@ -4,14 +4,15 @@ import { test } from 'node:test'
 import { KNOWN } from './known'
 import { at, call, items, lane, message, pause, REF, setup, step, T0, turn, turns, until } from './harness'
 
-test('the panel shows the chat’s steps, and stands at the newest', async () => {
+test('the panel shows the chat’s steps, follows them, and opens with nothing selected', async () => {
   const its = await setup({ chat: turns(2) })
   const view = await its.drawn()
   assert.deepEqual(view.shown()?.items.map((item) => item.title), [
     'Check part 1', 'I look at part 1.', 'Part 1 is fine.', 'Check part 2', 'I look at part 2.', 'Part 2 is fine.',
   ])
-  assert.ok(view.timeline())
-  assert.equal(view.read('/view/item'), 't:t2')
+  assert.equal(view.timeline()?.props.follow, true)
+  await pause(40)
+  assert.equal(view.read('/view/item'), '')
   assert.equal(view.read('/view/open'), false, 'nothing opens by itself')
   assert.equal(view.find({ type: 'Select' }), null, 'one chat needs no choice')
   assert.equal(view.find({ text: 'Show earlier' }), null)
@@ -43,7 +44,14 @@ test('a chat is followed only while somebody has the panel open', async () => {
   await one.close()
   await pause(120)
   assert.deepEqual(its.graph?.followed(), ['chat-1'])
+  // A connection that drops and comes back in a moment finds the chat still followed.
   await two.close()
+  await pause(20)
+  assert.deepEqual(its.graph?.followed(), ['chat-1'])
+  const again = await its.drawn()
+  await pause(120)
+  assert.deepEqual(its.graph?.followed(), ['chat-1'])
+  await again.close()
   await until(() => its.graph?.followed().length === 0, 'the follow to end')
   its.close()
 })
@@ -101,12 +109,29 @@ test('several chats are offered, the most recently active first, and each viewer
   const two = await its.drawn()
   assert.equal(one.read('/view/chat'), 'chat-2')
   await one.select({ type: 'Select' }, 'chat-1')
-  await until(() => one.shown()?.drawn && one.read('/view/item') === 't:t1')
+  await until(() => one.read('/view/chat') === 'chat-1' && one.shown()?.drawn)
   assert.equal(one.shown()?.items.length, 3)
   assert.equal(two.read('/view/chat'), 'chat-2')
   assert.deepEqual(its.graph?.followed().sort(), ['chat-1', 'chat-2'])
   await one.close()
+  await until(() => its.graph?.followed().length === 1, 'the chat that nobody looks at to be let go')
   await two.close()
+  its.close()
+})
+
+test('the panel shows the chat that it was opened beside, and the most recent one when it cannot tell', async () => {
+  const its = await setup({ chat: turns(1) })
+  its.activity.addChat({ workspaceId: 'ws-app', agentId: 'chat-2', title: 'Name the errors', updatedAt: at(500) })
+  its.activity.setSteps({ workspaceId: 'ws-app', agentId: 'chat-2' }, turns(2))
+  const beside = await its.drawn({ agentId: 'chat-1' })
+  const unknown = await its.drawn({ agentId: 'gone' })
+  assert.deepEqual([beside.read('/view/chat'), unknown.read('/view/chat')], ['chat-1', 'chat-2'])
+  await beside.select({ type: 'Select' }, 'chat-2')
+  await its.fake.events.fire('agent.status.changed', { workspaceId: 'ws-app', agentId: 'chat-1', where: 'chat', terminalId: null, title: 'Drafts vanish', state: 'working', failed: false, receivedAt: T0 })
+  await beside.settled()
+  assert.equal(beside.read('/view/chat'), 'chat-2', 'the choice of the person stays')
+  await beside.close()
+  await unknown.close()
   its.close()
 })
 
@@ -133,7 +158,7 @@ test('a pressed step shows its words and calls, and an opened call its input and
   its.activity.changeSteps(REF, items({ steps: [step('c1', { said: 'I keep the draft.', summary: 'Edited 3 files', calls: [call('c1'), call('c2'), call('c3', { summary: 'Read notes.md' })] })] }))
   await until(() => (view.read('/view/detail/calls') as unknown[]).length === 3)
   await view.dismiss({ type: 'Drawer' })
-  assert.equal(view.read('/view/open'), false)
+  assert.deepEqual([view.read('/view/open'), view.read('/view/item')], [false, ''])
   // The same step opens again.
   await view.selectItem({ type: 'Timeline' }, 's:c1')
   assert.equal(view.read('/view/open'), true)
