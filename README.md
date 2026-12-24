@@ -18,3 +18,19 @@ catalogue of its own.
 
 Each folder is checked on its own: `npm ci` and then `npm run check` in the
 folder, which CI runs for every folder on each push and pull request.
+
+## Releasing an extension
+
+1. Raise the version in the extension's `extension/extension.json` and
+   `package.json`, and merge that to `main`.
+2. Run the **Sign a release** workflow on `main` and choose the extension. It
+   runs the extension's checks, signs its files, and pushes the signed commit
+   as a tag, such as `design-v1.1.3`.
+3. Check out the tag, run `npx --no-install builddog-extension release-entry extension`
+   in the extension's folder, and list the entry that it prints.
+
+The signature, `extension.sig`, is on the tag and never on `main`. It covers
+every file, so the next edit on `main` would make it invalid, and BuildDog
+refuses to run an extension whose signature does not match its files.
+
+BuildDog knows the key that signs these extensions, and shows them as verified.
