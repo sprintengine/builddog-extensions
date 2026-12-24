@@ -26,7 +26,7 @@ folder, which CI runs for every folder on each push and pull request.
 2. Run the **Sign a release** workflow on `main` and choose the extension. It
    runs the extension's checks, signs its files, and pushes the signed commit
    as a tag, such as `design-v1.1.3`.
-3. Check out the tag, run `npx --no-install builddog-extension release-entry`
+3. Check out the tag, run `npx --no-install builddog-extension release-entry extension`
    in the extension's folder, and list the entry that it prints.
 
 The signature, `extension.sig`, is on the tag and never on `main`. It covers
