@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@builddog/extension-sdk/extension.schema.json",
   "manifestVersion": 1,
   "id": "intent-graph",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "engines": {
     "studio": ">=0.15.0"
   },

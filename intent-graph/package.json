@@ -1,6 +1,6 @@
 {
   "name": "intent-graph",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Intent graph: what a chat's agent did and why, step by step, beside the chat in BuildDog.",
   "type": "module",
