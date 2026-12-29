@@ -12,7 +12,7 @@ on:
         description: The extension to sign, at the version its extension.json has on main
         required: true
         type: choice
-        options: [design, sprint-engine, reviews, canvas, intent-graph]
+        options: [design, sprint-engine, reviews, canvas, intent-graph, traffic]
 
 permissions:
   contents: read
