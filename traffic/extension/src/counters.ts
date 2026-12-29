@@ -94,22 +94,37 @@ const COMPANIES: ReadonlyArray<[domain: string, name: string]> = [
   ['aaplimg.com', 'Apple'], ['akamaitechnologies.com', 'Akamai'], ['fbcdn.net', 'Meta'], ['facebook.com', 'Meta'],
   ['cloudflare.com', 'Cloudflare'], ['one.one', 'Cloudflare'],
 ]
-const MOST_NAMES = 2_000
+const LOOKUPS_AT_ONCE = 4
 
-/** Asks the machine's DNS server which name belongs to an address, once for each address. */
+/** Asks the machine's DNS server which name belongs to an address, once for each address and a few at a time. */
 export function lookUp(ask: (address: string) => Promise<string[]> = reverse): (address: string) => string {
   const names = new Map<string, string>()
+  const waiting: string[] = []
+  let asking = 0
+  const next = (): void => {
+    while (asking < LOOKUPS_AT_ONCE) {
+      const address = waiting.pop()
+      if (address === undefined) return
+      asking += 1
+      ask(address)
+        .then(
+          ([host]) => {
+            if (host) names.set(address, COMPANIES.find(([domain]) => host === domain || host.endsWith(`.${domain}`))?.[1] ?? host)
+          },
+          () => {},
+        )
+        .finally(() => {
+          asking -= 1
+          next()
+        })
+    }
+  }
   return (address) => {
     if (/^(224\.|239\.|ff)|\.255$/i.test(address)) return 'Devices on your network'
     if (!names.has(address)) {
-      if (names.size >= MOST_NAMES) names.clear()
       names.set(address, address)
-      ask(address).then(
-        ([host]) => {
-          if (host) names.set(address, COMPANIES.find(([domain]) => host === domain || host.endsWith(`.${domain}`))?.[1] ?? host)
-        },
-        () => {},
-      )
+      waiting.push(address)
+      next()
     }
     return names.get(address) ?? address
   }
@@ -272,7 +287,11 @@ export class Counters {
 
     const rows = this.rows()
     const apps = new Map<string, Connection[]>()
-    for (const row of rows) apps.set(row.app, [...(apps.get(row.app) ?? []), row])
+    for (const row of rows) {
+      const list = apps.get(row.app)
+      if (list) list.push(row)
+      else apps.set(row.app, [row])
+    }
     const outside = rows.filter((row) => !row.viaVPN)
     return {
       everything: entry('', outside, this.recent),

@@ -59,6 +59,26 @@ test('ports, arguments and addresses are put into words', async () => {
   assert.deepEqual([name('192.0.2.1'), name('192.0.2.2'), asked], ['Google', '192.0.2.2', 2])
 })
 
+test('thousands of addresses are each looked up once, a few at a time', async () => {
+  let asked = 0
+  let open = 0
+  let most = 0
+  const name = lookUp(async (address) => {
+    asked += 1
+    open += 1
+    most = Math.max(most, open)
+    await Promise.resolve()
+    open -= 1
+    return [`host-${address}`]
+  })
+  const addresses = Array.from({ length: 5000 }, (_, i) => `2001:db8::${i}`)
+  for (const address of addresses) name(address)
+  while (asked < addresses.length) await new Promise((resolve) => setImmediate(resolve))
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.ok(addresses.every((address) => name(address) === `host-${address}`))
+  assert.deepEqual([asked, most], [5000, 4])
+})
+
 test('each kind of machine has its own program, and others are told so', () => {
   const name = (platform: string, arch = 'x64') => {
     const program = programFor(platform, arch, file)
