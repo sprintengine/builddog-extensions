@@ -37,3 +37,21 @@ jobs:
         run: npm test
       - name: Check the extension as BuildDog loads it
         run: npx --no-install builddog-extension check extension
+
+  # Traffic measures Windows with a program of its own, which only runs there.
+  traffic-on-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: traffic
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: traffic/package-lock.json
+      - run: npm ci
+      - name: Test
+        run: npm test

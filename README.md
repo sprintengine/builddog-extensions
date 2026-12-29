@@ -11,7 +11,7 @@ extension project: the extension that BuildDog installs is in its
 | [`reviews/`](reviews) | Reviews: agents review a change and report what they find, and you decide what happens to each finding |
 | [`canvas/`](canvas) | Canvas: boards that you and your agents draw on together, one Canvas for the whole machine |
 | [`intent-graph/`](intent-graph) | Intent graph: what a chat's agent did and why, step by step as it happens, beside the chat |
-| [`traffic/`](traffic) | Traffic: what every app on your Macs is doing, with each machine's processor, graphics, memory, disks and network side by side |
+| [`traffic/`](traffic) | Traffic: what every app on your computers is doing, with each machine's processor, graphics, memory, disks and network side by side |
 
 This repository is also a catalogue. Its `catalogue.json` names each
 extension's folder and pins each release, so it can be added to BuildDog as a

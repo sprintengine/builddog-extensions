@@ -42,11 +42,11 @@ const titles = (view: OpenedSurface) => view.findAll({ type: 'Chart' }).map((cha
 
 test('the card says how the machine is, and what needs attention', async () => {
   const { view, tell } = await setup()
-  assert.ok(view.find({ type: 'Text', text: 'Reading this Mac…' }))
+  assert.ok(view.find({ type: 'Text', text: 'Reading this computer…' }))
   await tell({ traffic: traffic([row()]) })
   const first = usage(APPS, 0)
   await tell({ usage: { ...first, everything: { ...first.everything, history: [] } } })
-  assert.ok(view.find({ type: 'Text', text: 'Reading this Mac…' }), 'the first reading has no processor use')
+  assert.ok(view.find({ type: 'Text', text: 'Reading this computer…' }), 'the first reading has no processor use')
   await tell({ usage: usage(APPS) })
   assert.ok(view.find({ type: 'Heading', text: 'Studio Mac' }))
   assert.ok(view.find({ type: 'Text', text: 'macOS 26.2, up 2 hours' }))
@@ -72,6 +72,16 @@ test("pressing a machine's name shows its apps, busiest first, and the machine's
   assert.deepEqual(whole?.traffic.map((kind) => kind.label), ['Web', 'SSH'])
   await view.sort({ type: 'Table' }, 'app')
   assert.deepEqual((view.read('/view/page/rows') as Array<{ key: string }>).map((each) => each.key), ['Browser', 'Editor', 'Mail', 'Music'])
+  assert.deepEqual(view.errors, [])
+})
+
+test('a machine that cannot read its graphics chip shows no GPU', async () => {
+  const { view, tell } = await setup()
+  await tell({ usage: { ...usage(APPS), withoutGpu: true } })
+  assert.equal(view.find({ type: 'Text', text: 'GPU' }), null)
+  await view.press({ type: 'ListItem' })
+  assert.deepEqual(titles(view), ['CPU 20%', 'Memory 8.0 GB', 'Network 0 B/s'])
+  assert.deepEqual((view.read('/view/page/columns') as Array<{ key: string }>).map((column) => column.key), ['app', 'cpu', 'memory', 'network'])
   assert.deepEqual(view.errors, [])
 })
 
@@ -136,7 +146,7 @@ test('a page that is opened again later does not show old readings', async () =>
   await tell({ usage: usage(APPS) })
   wait(3 * 3_600_000)
   const again = await open()
-  assert.ok(again.find({ type: 'Text', text: 'Reading this Mac…' }))
+  assert.ok(again.find({ type: 'Text', text: 'Reading this computer…' }))
   assert.equal(again.find({ type: 'Text', text: 'CPU' }), null)
 })
 

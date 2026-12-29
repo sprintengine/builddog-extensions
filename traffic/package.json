@@ -1,8 +1,8 @@
 {
   "name": "traffic",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Traffic: what every app on your Macs is doing, in one page of BuildDog.",
+  "description": "Traffic: what every app on your computers is doing, in one page of BuildDog.",
   "type": "module",
   "engines": {
     "node": ">=22.15"
