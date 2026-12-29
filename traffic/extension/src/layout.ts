@@ -148,13 +148,7 @@ export const layout = Box({
         Table({
           label: 'Apps',
           visible: has('/view/page/rows'),
-          columns: [
-            { key: 'app', label: 'App', sortable: true },
-            { key: 'cpu', label: 'CPU', align: 'end', sortable: true },
-            { key: 'gpu', label: 'GPU', align: 'end', sortable: true, hideBelow: 'md' },
-            { key: 'memory', label: 'Memory', align: 'end', sortable: true },
-            { key: 'network', label: 'Network', align: 'end', sortable: true, hideBelow: 'sm' },
-          ],
+          columns: bind('/view/page/columns'),
           rows: bind('/view/page/rows'),
           sort: bind('/view/sort'),
           onSortChange: action('apps.sort'),

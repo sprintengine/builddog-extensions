@@ -27,7 +27,7 @@ function warnings(usage: Usage, busy: boolean): string[] {
 
 /** The whole machine at a glance. `busy` says that its processor has been working hard for over a minute. */
 export function card(name: string, usage: Usage | undefined, traffic: Traffic | undefined, problem: string | undefined, busy: boolean): Item {
-  if (!usage) return { id: 'this', name, about: problem ?? 'Reading this Mac…' }
+  if (!usage) return { id: 'this', name, about: problem ?? 'Reading this computer…' }
   const { load } = usage.everything
   const full = Math.max(1, usage.totalMemory)
   const bar = (id: string, name: string, amount: string, part: number): Item => ({
@@ -43,7 +43,7 @@ export function card(name: string, usage: Usage | undefined, traffic: Traffic | 
     ...(usage.health ? { about: `${usage.health.system}, up ${duration(usage.health.uptime)}` } : {}),
     bars: [
       bar('cpu', 'CPU', percent(load.cpu), load.cpu),
-      bar('gpu', 'GPU', percent(load.gpu), load.gpu),
+      ...(usage.withoutGpu ? [] : [bar('gpu', 'GPU', percent(load.gpu), load.gpu)]),
       bar('memory', 'Memory', `${memory(load.memory)} of ${wholeSize(usage.totalMemory)}`, load.memory / full),
       ...(usage.health?.disks ?? []).map((disk) => bar(`disk ${disk.name}`, disk.name, `${size(disk.free)} free`, 1 - disk.free / Math.max(1, disk.total))),
     ],
@@ -56,6 +56,14 @@ export function card(name: string, usage: Usage | undefined, traffic: Traffic | 
 // ── The apps ────────────────────────────────────────────────────────────────
 
 export const SORTS = ['app', 'cpu', 'gpu', 'memory', 'network'] as const
+/** The apps table's columns. A machine that can't tell how busy its graphics chip is has no GPU column. */
+export const columns = (usage: Usage): Item[] => [
+  { key: 'app', label: 'App', sortable: true },
+  { key: 'cpu', label: 'CPU', align: 'end', sortable: true },
+  ...(usage.withoutGpu ? [] : [{ key: 'gpu', label: 'GPU', align: 'end', sortable: true, hideBelow: 'md' }]),
+  { key: 'memory', label: 'Memory', align: 'end', sortable: true },
+  { key: 'network', label: 'Network', align: 'end', sortable: true, hideBelow: 'sm' },
+]
 export type Sort = { column: (typeof SORTS)[number]; direction: 'asc' | 'desc' }
 
 /** A picked app that has quit. It keeps a row, so that it can be cleared. */
@@ -81,7 +89,7 @@ export function rows(usage: Usage, traffic: Traffic | undefined, sort: Sort): It
 }
 
 /** A chart for each measure, with a line for each app. The whole machine is the app with no name. */
-export function charts(apps: readonly string[], history: History): Item[] {
+export function charts(apps: readonly string[], history: History, withoutGpu = false): Item[] {
   const lines = apps.map((id) => history.of(id))
   const alone = apps.length === 1
   const measure = (id: string, name: string, unit: string, value: (p: Point) => number, text: (p: Point) => string): Item => {
@@ -106,7 +114,7 @@ export function charts(apps: readonly string[], history: History): Item[] {
   }
   return [
     measure('cpu', 'CPU', '%', (p) => p.cpu * 100, (p) => percent(p.cpu)),
-    measure('gpu', 'GPU', '%', (p) => p.gpu * 100, (p) => percent(p.gpu)),
+    ...(withoutGpu ? [] : [measure('gpu', 'GPU', '%', (p) => p.gpu * 100, (p) => percent(p.gpu))]),
     measure('memory', 'Memory', 'MB', (p) => Math.round(p.memory / 1_048_576), (p) => memory(p.memory)),
     measure('network', 'Network', 'KB/s', (p) => total(p.net) / 1000, (p) => speed(total(p.net))),
   ]

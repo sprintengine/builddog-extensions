@@ -11,7 +11,7 @@ import { memory, percent } from './format'
 import { History, type Point, WHOLE } from './history'
 import { ALL, APPS, layout } from './layout'
 import type { News, Read, Traffic, Usage } from './reader'
-import { card, charts, detail, gone, type Item, rows, type Sort, SORTS } from './view'
+import { card, charts, columns, detail, gone, type Item, rows, type Sort, SORTS } from './view'
 
 /** How many apps can be compared on one machine. */
 const MOST_PICKED = 3
@@ -22,7 +22,7 @@ const VIEW_BYTES = 28_000
 const BUSY_MS = 60_000
 
 type Model = { nav: { items: Item[] }; machines: Item[] }
-const EMPTY = { compared: [], charts: [], rows: [], details: [] }
+const EMPTY = { compared: [], charts: [], columns: [], rows: [], details: [] }
 type Looking = { page: string; picked: string[]; sort: Sort }
 
 export type DoorOptions = { read: Read; name: Promise<string>; linger?: number; now?: () => Date }
@@ -31,7 +31,7 @@ export function createDoor({ read, name: named, linger = LINGER_MS, now = () => 
   // Measuring outlives the press or the opening that set it going, so it runs as the worker's own work.
   const own = new AsyncResource('traffic')
   const looking = new Map<string, Looking>()
-  let name = 'This Mac'
+  let name = 'This computer'
   let usage: Usage | undefined
   let traffic: Traffic | undefined
   let problem: string | undefined
@@ -60,9 +60,9 @@ export function createDoor({ read, name: named, linger = LINGER_MS, now = () => 
     if (!usage) return EMPTY
     const reading = usage
     if (look.page !== APPS)
-      return { ...EMPTY, compared: look.picked.map((app) => ({ id: app, app, machine: name, remove: `Remove ${app} on ${name}`, charts: charts([app], history) })) }
+      return { ...EMPTY, compared: look.picked.map((app) => ({ id: app, app, machine: name, remove: `Remove ${app} on ${name}`, charts: charts([app], history, reading.withoutGpu) })) }
     const apps = look.picked.length > 0 ? look.picked : [WHOLE]
-    const drawn = { ...EMPTY, charts: charts(apps, history) }
+    const drawn = { ...EMPTY, charts: charts(apps, history, reading.withoutGpu), columns: columns(reading) }
     const running = new Set(reading.apps.map((app) => app.id))
     const all = [...look.picked.filter((app) => !running.has(app)).map(gone), ...rows(reading, traffic, look.sort)]
     // What does not fit is left out from the end: the smallest processes and connections first, then the last apps.
