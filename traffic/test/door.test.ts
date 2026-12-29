@@ -127,6 +127,35 @@ test('measuring stops half a minute after the last viewer leaves, and starts aga
   await again.close()
 })
 
+test('a page that is opened again later does not show old readings', async () => {
+  const { view, open, tell, wait } = await setup()
+  await tell({ usage: usage(APPS) })
+  await view.close()
+  await tell({ usage: usage(APPS) })
+  wait(30_000)
+  await tell({ usage: usage(APPS) })
+  wait(3 * 3_600_000)
+  const again = await open()
+  assert.ok(again.find({ type: 'Text', text: 'Reading this Mac…' }))
+  assert.equal(again.findAll({ type: 'Progress' }).length, 0)
+})
+
+test('a picked app that quits keeps a row until it is cleared', async () => {
+  const { view, tell } = await setup()
+  await tell({ usage: usage(APPS) })
+  await view.press({ type: 'Link', text: 'Studio Mac' })
+  await pick(view, 'Browser')
+  await tell({ usage: usage(APPS.filter((each) => each.id !== 'Browser')) })
+  const keys = () => (view.read('/view/page/rows') as Array<{ key: string }>).map((each) => each.key)
+  assert.deepEqual(keys(), ['Browser', 'Editor', 'Music', 'Mail'])
+  await pick(view, 'Browser', 'Editor')
+  assert.deepEqual(view.read('/view/picked'), ['Browser', 'Editor'])
+  await pick(view)
+  assert.deepEqual(view.read('/view/picked'), [])
+  assert.deepEqual(keys(), ['Editor', 'Music', 'Mail'])
+  assert.deepEqual(view.errors, [])
+})
+
 test('a problem is said on the card and above the apps, until readings come back', async () => {
   const { view, tell } = await setup()
   await tell({ usage: usage(APPS) })

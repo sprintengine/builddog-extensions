@@ -55,6 +55,9 @@ export function card(name: string, usage: Usage | undefined, traffic: Traffic | 
 export const SORTS = ['app', 'cpu', 'gpu', 'memory', 'network'] as const
 export type Sort = { column: (typeof SORTS)[number]; direction: 'asc' | 'desc' }
 
+/** A picked app that has quit. It keeps a row, so that it can be cleared. */
+export const gone = (app: string): Item => ({ key: app, cells: { app: `${app}, not running`, cpu: '', gpu: '', memory: '', network: '' } })
+
 export function rows(usage: Usage, traffic: Traffic | undefined, sort: Sort): Item[] {
   const rates = new Map((traffic?.apps ?? []).map((app) => [app.id, app.rate]))
   const value = (app: Usage['apps'][number]): number =>

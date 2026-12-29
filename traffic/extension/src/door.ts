@@ -11,7 +11,7 @@ import { memory, percent } from './format'
 import { History, type Point, WHOLE } from './history'
 import { ALL, APPS, layout } from './layout'
 import type { News, Read, Traffic, Usage } from './reader'
-import { card, charts, detail, type Item, rows, type Sort, SORTS } from './view'
+import { card, charts, detail, gone, type Item, rows, type Sort, SORTS } from './view'
 
 /** How many apps can be compared on one machine. */
 const MOST_PICKED = 3
@@ -63,7 +63,8 @@ export function createDoor({ read, name: named, linger = LINGER_MS, now = () => 
       return { ...EMPTY, compared: look.picked.map((app) => ({ id: app, app, machine: name, remove: `Remove ${app} on ${name}`, charts: charts([app], history) })) }
     const apps = look.picked.length > 0 ? look.picked : [WHOLE]
     const drawn = { ...EMPTY, charts: charts(apps, history) }
-    const all = rows(reading, traffic, look.sort)
+    const running = new Set(reading.apps.map((app) => app.id))
+    const all = [...look.picked.filter((app) => !running.has(app)).map(gone), ...rows(reading, traffic, look.sort)]
     // What does not fit is left out from the end: the smallest processes and connections first, then the last apps.
     for (const [list, most] of [[200, 12], [100, 8], [60, 5], [40, 3], [20, 1]] as const) {
       const whole = {
@@ -100,6 +101,8 @@ export function createDoor({ read, name: named, linger = LINGER_MS, now = () => 
     aloneSince ??= now().getTime()
     if (now().getTime() - aloneSince < linger) return false
     halt()
+    // The next viewer is told that a reading is on its way, and not what was true when this stopped.
+    door.model(null).replace(shared())
     return true
   }
 
@@ -196,7 +199,7 @@ export function createDoor({ read, name: named, linger = LINGER_MS, now = () => 
       },
       'apps.pick': ({ context, viewer, view, edit }) => {
         const keys = (context.$event as { keys?: unknown } | undefined)?.keys
-        const known = new Set(usage?.apps.map((app) => app.id))
+        const known = new Set([...(usage?.apps ?? []).map((app) => app.id), ...look(viewer.id).picked])
         const asked = Array.isArray(keys) ? keys.filter((key): key is string => typeof key === 'string' && known.has(key)) : []
         const held = look(viewer.id)
         // The apps that were picked already keep their place, and so their colour.
