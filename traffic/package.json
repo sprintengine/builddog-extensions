@@ -1,0 +1,27 @@
+{
+  "name": "traffic",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Traffic: what every app on your Macs is doing, in one page of BuildDog.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "biome lint",
+    "test": "builddog-extension test",
+    "validate": "builddog-extension validate extension",
+    "check": "npm run typecheck && npm run lint && npm test && builddog-extension check extension",
+    "dev": "builddog-extension dev watch extension --check --shot extension/.builddog/shots",
+    "pack": "builddog-extension pack extension",
+    "keygen": "builddog-extension keygen --out \"~/.builddog/keys/traffic.key\""
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@builddog/extension-sdk": "file:vendor/builddog-extension-sdk-0.15.0.tgz",
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2"
+  },
+  "license": "MIT"
+}

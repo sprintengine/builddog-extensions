@@ -1,0 +1,32 @@
+{
+  "$schema": "../node_modules/@builddog/extension-sdk/extension.schema.json",
+  "manifestVersion": 1,
+  "id": "traffic",
+  "version": "0.1.0",
+  "engines": {
+    "studio": ">=0.15.0"
+  },
+  "tier": "worker",
+  "name": "Traffic",
+  "description": "See what every app on your Macs is doing: processor, graphics, memory and network, and what each app's traffic is for.",
+  "license": "MIT",
+  "repository": "https://github.com/sprintengine/builddog-extensions",
+  "permissions": [],
+  "main": "src/main.ts",
+  "contributes": {
+    "doors": [
+      {
+        "id": "traffic",
+        "title": "Traffic",
+        "icon": "extension",
+        "ui": "surface",
+        "railIcon": "assets/traffic.svg",
+        "sidebar": true,
+        "merge": {
+          "lists": ["/machines", "/view/page/compared"],
+          "rows": ["*"]
+        }
+      }
+    ]
+  }
+}
