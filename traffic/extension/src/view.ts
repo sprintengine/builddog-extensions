@@ -1,6 +1,6 @@
 // Turns readings into what the layout draws. Everything here is plain data.
 
-import { downAndUp, duration, memory, percent, size, speed, wholeSize } from './format'
+import { arrows, downAndUp, duration, memory, percent, size, speed, wholeSize } from './format'
 import type { History, Point } from './history'
 import { WHOLE } from './history'
 import type { AppTraffic, Bytes, Connection, Member, ProcessGroup, Traffic, Usage } from './reader'
@@ -30,22 +30,25 @@ export function card(name: string, usage: Usage | undefined, traffic: Traffic | 
   if (!usage) return { id: 'this', name, about: problem ?? 'Reading this Mac…' }
   const { load } = usage.everything
   const full = Math.max(1, usage.totalMemory)
-  const share = (part: number): number => Math.round(Math.min(1, Math.max(0, part)) * 100)
+  const bar = (id: string, name: string, amount: string, part: number): Item => ({
+    id,
+    name,
+    amount,
+    width: `${Math.round(Math.min(1, Math.max(0, part)) * 100)}%`,
+    fill: part > 0.9 ? 'warning' : 'neutral',
+  })
   return {
     id: 'this',
     name,
     ...(usage.health ? { about: `${usage.health.system}, up ${duration(usage.health.uptime)}` } : {}),
     bars: [
-      { id: 'cpu', label: `CPU ${percent(load.cpu)}`, value: share(load.cpu) },
-      { id: 'gpu', label: `GPU ${percent(load.gpu)}`, value: share(load.gpu) },
-      { id: 'memory', label: `Memory ${memory(load.memory)} of ${wholeSize(usage.totalMemory)}`, value: share(load.memory / full) },
-      ...(usage.health?.disks ?? []).map((disk) => ({
-        id: `disk ${disk.name}`,
-        label: `${disk.name} ${size(disk.free)} free`,
-        value: share(1 - disk.free / Math.max(1, disk.total)),
-      })),
+      bar('cpu', 'CPU', percent(load.cpu), load.cpu),
+      bar('gpu', 'GPU', percent(load.gpu), load.gpu),
+      bar('memory', 'Memory', `${memory(load.memory)} of ${wholeSize(usage.totalMemory)}`, load.memory / full),
+      ...(usage.health?.disks ?? []).map((disk) => bar(`disk ${disk.name}`, disk.name, `${size(disk.free)} free`, 1 - disk.free / Math.max(1, disk.total))),
     ],
-    network: `Network ${downAndUp(traffic?.everything.rate ?? NOTHING, speed)}`,
+    networkName: 'Network',
+    network: arrows(traffic?.everything.rate ?? NOTHING, speed),
     warnings: warnings(usage, busy).map((text) => ({ id: text, text })),
   }
 }
@@ -88,7 +91,11 @@ export function charts(apps: readonly string[], history: History): Item[] {
     }
     return {
       id,
+      name,
       title: alone ? `${name} ${now(0)}`.trim() : name,
+      ...(alone ? { now: now(0) } : {}),
+      // Several filled shapes would hide each other.
+      kind: alone ? 'area' : 'line',
       unit,
       series: apps.map((app, i) => ({ key: `v${i}`, label: alone ? name : `${app} ${now(i)}`.trim() })),
       points: (lines[0] ?? []).map(({ at }, n) => ({

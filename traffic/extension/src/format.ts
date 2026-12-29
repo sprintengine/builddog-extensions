@@ -34,3 +34,6 @@ export function duration(seconds: number): string {
 
 export const downAndUp = (bytes: { down: number; up: number }, format: (n: number) => string): string =>
   `${format(bytes.down)} down, ${format(bytes.up)} up`
+
+export const arrows = (bytes: { down: number; up: number }, format: (n: number) => string): string =>
+  `↓ ${format(bytes.down)}\u2003↑ ${format(bytes.up)}`

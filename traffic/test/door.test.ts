@@ -48,13 +48,13 @@ test('the card says how the machine is, and what needs attention', async () => {
   await tell({ usage: { ...first, everything: { ...first.everything, history: [] } } })
   assert.ok(view.find({ type: 'Text', text: 'Reading this Mac…' }), 'the first reading has no processor use')
   await tell({ usage: usage(APPS) })
-  assert.ok(view.find({ type: 'Link', text: 'Studio Mac' }))
+  assert.ok(view.find({ type: 'Heading', text: 'Studio Mac' }))
   assert.ok(view.find({ type: 'Text', text: 'macOS 26.2, up 2 hours' }))
   assert.deepEqual(
-    view.findAll({ type: 'Progress' }).map((bar) => [bar.props.label, bar.props.value]),
-    [['CPU 20%', 20], ['GPU 10%', 10], ['Memory 8.0 GB of 16 GB', 50], ['Disk 5.0 GB free', 95]],
+    (view.read('/machines') as Array<{ bars: Array<{ [key: string]: string }> }>)[0]?.bars.map((bar) => [bar.name, bar.amount, bar.width, bar.fill]),
+    [['CPU', '20%', '20%', 'neutral'], ['GPU', '10%', '10%', 'neutral'], ['Memory', '8.0 GB of 16 GB', '50%', 'neutral'], ['Disk', '5.0 GB free', '95%', 'warning']],
   )
-  assert.ok(view.find({ type: 'Text', text: 'Network 3.0 KB/s down, 1.0 KB/s up' }))
+  assert.ok(view.find({ type: 'Text', text: '↓ 3.0 KB/s ↑ 1.0 KB/s' }))
   assert.ok(view.find({ type: 'Text', text: 'The disk is almost full' }))
   assert.deepEqual(view.errors, [])
 })
@@ -63,7 +63,7 @@ test("pressing a machine's name shows its apps, busiest first, and the machine's
   const { view, tell } = await setup()
   await tell({ traffic: traffic([row(), row({ kind: 2, remote: 'build-box', process: 'ssh', app: 'Terminal', port: 22 })]) })
   await tell({ usage: usage(APPS) })
-  await view.press({ type: 'Link', text: 'Studio Mac' })
+  await view.press({ type: 'ListItem' })
   assert.equal(view.read('/view/nav/selected'), 'apps')
   assert.deepEqual((view.read('/view/page/rows') as Array<{ key: string }>).map((each) => each.key), ['Editor', 'Browser', 'Music', 'Mail'])
   assert.deepEqual(titles(view), ['CPU 20%', 'GPU 10%', 'Memory 8.0 GB', 'Network 4.0 KB/s'])
@@ -137,13 +137,13 @@ test('a page that is opened again later does not show old readings', async () =>
   wait(3 * 3_600_000)
   const again = await open()
   assert.ok(again.find({ type: 'Text', text: 'Reading this Mac…' }))
-  assert.equal(again.findAll({ type: 'Progress' }).length, 0)
+  assert.equal(again.find({ type: 'Text', text: 'CPU' }), null)
 })
 
 test('a picked app that quits keeps a row until it is cleared', async () => {
   const { view, tell } = await setup()
   await tell({ usage: usage(APPS) })
-  await view.press({ type: 'Link', text: 'Studio Mac' })
+  await view.press({ type: 'ListItem' })
   await pick(view, 'Browser')
   await tell({ usage: usage(APPS.filter((each) => each.id !== 'Browser')) })
   const keys = () => (view.read('/view/page/rows') as Array<{ key: string }>).map((each) => each.key)

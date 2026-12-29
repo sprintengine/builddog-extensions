@@ -16,8 +16,8 @@ import {
   Heading,
   Icon,
   IconButton,
-  Link,
-  Progress,
+  List,
+  ListItem,
   Row,
   Stack,
   Table,
@@ -32,28 +32,58 @@ export const APPS = 'apps'
 const onPage = (page: string) => call('equals', { a: bind('/view/nav/selected'), b: page })
 const has = (path: string) => call('required', { value: bind(path) })
 
+/** A name on the left and an amount on the right, as in the Traffic Mac app. */
+const line = (name: string, amount: string) =>
+  Row({ justify: 'between', align: 'center', gap: 'sm', children: [Text({ truncate: true, text: bind(name) }), Text({ muted: true, text: bind(amount) })] })
+
+/** BuildDog's fills are faint, for backgrounds. A few on top of each other make a bar that can be seen. */
+const filled = (layers: number): ReturnType<typeof Box> =>
+  Box({ background: bind('fill'), radius: 'full', height: 6, children: layers > 1 ? [filled(layers - 1)] : [] })
+
+/** How much of something is used. The bar is quiet until little is left. */
+const bar = Stack({
+  gap: 'xs',
+  children: [
+    line('name', 'amount'),
+    Box({
+      background: 'neutral',
+      radius: 'full',
+      height: 6,
+      children: [Box({ width: bind('width'), children: [filled(4)] })],
+    }),
+  ],
+})
+
+/** The whole card is one thing to press. */
 const machine = Card({
   children: [
-    Stack({
-      gap: 'md',
+    List({
       children: [
-        Stack({
-          gap: 'xs',
+        ListItem({
+          onPress: action('machine.open'),
           children: [
-            Heading({ level: 3, children: [Link({ text: bind('name'), onPress: action('machine.open') })] }),
-            Text({ muted: true, text: bind('about'), visible: has('about') }),
+            Box({
+              paddingY: 'sm',
+              gap: 'md',
+              children: [
+                Stack({
+                  gap: 'none',
+                  children: [Heading({ level: 2, text: bind('name') }), Text({ muted: true, text: bind('about'), visible: has('about') })],
+                }),
+                Stack({ gap: 'md', visible: has('bars'), children: each('bars', 'id', bar) }),
+                Box({ visible: has('network'), children: [line('networkName', 'network')] }),
+                Stack({
+                  gap: 'xs',
+                  visible: has('warnings'),
+                  children: each(
+                    'warnings',
+                    'id',
+                    Row({ gap: 'xs', align: 'center', children: [Icon({ name: 'warning', tone: 'warning' }), Text({ text: bind('text') })] }),
+                  ),
+                }),
+              ],
+            }),
           ],
-        }),
-        Stack({ gap: 'sm', visible: has('bars'), children: each('bars', 'id', Progress({ label: bind('label'), value: bind('value') })) }),
-        Text({ muted: true, text: bind('network'), visible: has('network') }),
-        Stack({
-          gap: 'xs',
-          visible: has('warnings'),
-          children: each(
-            'warnings',
-            'id',
-            Row({ gap: 'xs', align: 'center', children: [Icon({ name: 'warning', tone: 'warning' }), Text({ text: bind('text') })] }),
-          ),
         }),
       ],
     }),
@@ -62,23 +92,28 @@ const machine = Card({
 
 /** A chart for each measure. Each carries its own points. */
 const chart = Stack({
-  gap: 'xs',
+  gap: 'sm',
   children: [
-    Text({ weight: 'medium', text: bind('title') }),
-    Chart({ label: bind('title'), kind: 'line', height: 'sm', data: bind('points'), x: 'at', series: bind('series'), unit: bind('unit') }),
+    Row({
+      justify: 'between',
+      align: 'center',
+      children: [Text({ weight: 'semibold', text: bind('name') }), Text({ text: bind('now'), visible: has('now') })],
+    }),
+    Chart({ label: bind('title'), kind: bind('kind'), height: 'sm', data: bind('points'), x: 'at', series: bind('series'), unit: bind('unit') }),
   ],
 })
+const onCard = (child: typeof chart) => Card({ children: [Box({ padding: 'xs', children: [child] })] })
 
 const compared = Card({
   children: [
-    Stack({
+    Box({
+      padding: 'sm',
       gap: 'md',
       children: [
         Row({
           justify: 'between',
-          align: 'center',
           children: [
-            Stack({ gap: 'none', children: [Heading({ level: 3, text: bind('app') }), Text({ muted: true, text: bind('machine') })] }),
+            Stack({ gap: 'none', children: [Heading({ level: 2, text: bind('app') }), Text({ muted: true, text: bind('machine') })] }),
             IconButton({
               icon: 'close',
               variant: 'ghost',
@@ -87,7 +122,7 @@ const compared = Card({
             }),
           ],
         }),
-        Stack({ gap: 'md', children: each('charts', 'id', chart) }),
+        Stack({ gap: 'lg', children: each('charts', 'id', chart) }),
       ],
     }),
   ],
@@ -100,7 +135,7 @@ export const layout = Box({
       gap: 'lg',
       visible: onPage(ALL),
       children: [
-        Grid({ minItemWidth: 'lg', gap: 'md', children: each('/machines', 'id', machine) }),
+        Box({ direction: 'row', wrap: true, align: 'start', gap: 'lg', children: each('/machines', 'id', Box({ width: 340, maxWidth: '100%', children: [machine] })) }),
         Grid({ minItemWidth: 'lg', gap: 'md', children: each('/view/page/compared', 'id', compared) }),
       ],
     }),
@@ -109,7 +144,7 @@ export const layout = Box({
       visible: onPage(APPS),
       children: [
         Text({ text: bind('/view/page/note'), visible: has('/view/page/note') }),
-        Grid({ minItemWidth: 'md', gap: 'lg', visible: has('/view/page/charts'), children: each('/view/page/charts', 'id', chart) }),
+        Grid({ minItemWidth: 'lg', gap: 'md', visible: has('/view/page/charts'), children: each('/view/page/charts', 'id', onCard(chart)) }),
         Table({
           label: 'Apps',
           visible: has('/view/page/rows'),
@@ -128,21 +163,28 @@ export const layout = Box({
           onSelectionChange: action('apps.pick'),
           maxHeight: 'lg',
         }),
-        Grid({
-          minItemWidth: 'lg',
-          gap: 'lg',
+        Box({
+          direction: 'row',
+          wrap: true,
+          align: 'start',
+          gap: 'md',
           visible: has('/view/page/details'),
           children: each(
             '/view/page/details',
             'id',
-            Stack({
-              gap: 'md',
+            Box({ width: 480, maxWidth: '100%', children: [Card({
               children: [
-                Heading({ level: 3, text: bind('title') }),
-                Tree({ label: 'Processes', items: bind('processes'), visible: has('processes') }),
-                Tree({ label: 'Traffic', items: bind('traffic'), visible: has('traffic') }),
+                Box({
+                  padding: 'sm',
+                  gap: 'md',
+                  children: [
+                    Heading({ level: 2, text: bind('title') }),
+                    Tree({ label: 'Processes', items: bind('processes'), visible: has('processes') }),
+                    Tree({ label: 'Traffic', items: bind('traffic'), visible: has('traffic') }),
+                  ],
+                }),
               ],
-            }),
+            })] }),
           ),
         }),
       ],
